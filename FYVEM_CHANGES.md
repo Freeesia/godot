@@ -11,3 +11,4 @@
 |---|---|---|---|---|---|
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
+| audio-playback-exit-leak | 終了時に鳴っている音の再生と音源を解放する（ObjectDB の警告） | Freeesia/Fyvem#182 | 上流 godotengine/godot#122742（dfbb674fa5、4.9） | `servers/audio/audio_server.cpp` | 有効（4.9 に移るときに外す） |
