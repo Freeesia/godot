@@ -461,6 +461,7 @@ jobs:
           grep -q FYVEM_SMOKE_OK run.log
           mkdir -p proj/out
           "$ED" --headless --path proj --export-release Linux out/smoke.x86_64 2>&1 | tee export.log
+          if grep -q '^ERROR' export.log; then echo "::error::Export reported errors"; exit 1; fi
           proj/out/smoke.x86_64 --headless --quit-after 10 2>&1 | tee exported.log
           grep -q FYVEM_SMOKE_OK exported.log
 
