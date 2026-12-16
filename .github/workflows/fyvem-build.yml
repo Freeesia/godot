@@ -85,7 +85,7 @@ jobs:
             {"id":"linux-template-debug","os":"ubuntu-24.04","platform":"linuxbsd","target":"template_debug","flags":""},
             {"id":"windows-template-release","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes separate_debug_symbols=yes"},
             {"id":"windows-template-debug","os":"windows-2025","platform":"windows","target":"template_debug","flags":""},
-            {"id":"windows-template-tracy","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes profiler=tracy profiler_path=tracy","tracy":true}
+            {"id":"windows-template-tracy","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes profiler=tracy profiler_path=@WORKSPACE@/tracy","tracy":true}
           ]'
           if [ "$full" = "true" ]; then
             matrix=$(jq -c '{include: .}' <<< "$all")
@@ -233,9 +233,13 @@ jobs:
           fi
           extra=""
           [ "${{ matrix.platform }}" = "windows" ] && extra="d3d12=yes angle=yes"
+          # profiler_path はビルドの各ディレクトリから読まれるため、絶対パスにする。
+          workspace="${GITHUB_WORKSPACE//\\//}"
+          flags="${{ matrix.flags }}"
+          flags="${flags//@WORKSPACE@/$workspace}"
           start=$(date +%s)
           scons platform=${{ matrix.platform }} target=${{ matrix.target }} arch=x86_64 module_mono_enabled=yes production=yes \
-            accesskit=yes $extra ${{ matrix.flags }} "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no
+            accesskit=yes $extra $flags "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no
           echo "::notice title=Compilation time::$(( $(date +%s) - start )) s"
           ls -l bin/
 
