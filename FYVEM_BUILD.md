@@ -36,4 +36,4 @@ python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin -
 
 ## リリース
 
-`fyvem/<小版>` の上に `<上流の版>-fyvem.<n>` のタグ（例: `4.8-fyvem.1`）を push すると、すべての成果物をビルドし、下書きのリリースを作る。中身を確かめてから公開する。
+`fyvem/<小版>` の上に `<上流の版>-fyvem.<n>` のタグ（例: `4.8-fyvem.1`）を push すると、すべての成果物を SCons のキャッシュを使わずにビルドし、下書きのリリースを作る。中身を確かめてから公開する。
