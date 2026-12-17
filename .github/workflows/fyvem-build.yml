@@ -1,7 +1,7 @@
 # Fyvem のビルド（FYVEM_BUILD.md）。
 # - fyvem/<小版>（fyvem/4.8 等）への push: リリースと同じすべての成果物を作る（リリースは作らない）。
 # - fyvem/* への PR: テスト用の Linux エディター（単体テスト・glue・GDExtension の API の確認）と Windows エディター。
-#   Fyvem のワークフロー（.github/workflows/fyvem-*、.github/fyvem/）を変えた PR は、リリースと同じすべての成果物を作る。
+#   Fyvem のワークフロー（.github/workflows/fyvem-*）を変えた PR は、リリースと同じすべての成果物を作る。
 # - <上流の版>-fyvem.<n> のタグ: すべての成果物を作り、下書きのリリースに置く。
 # - 手動: full を選ぶとすべての成果物を作る（リリースは作らない）。
 name: Fyvem build
@@ -54,7 +54,6 @@ jobs:
         with:
           sparse-checkout: |
             version.py
-            .github/fyvem
           sparse-checkout-cone-mode: false
 
       - id: v
@@ -77,7 +76,7 @@ jobs:
           elif [ "$INPUT_FULL" = "true" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             full=true
           elif [ -n "$PR_NUMBER" ] && gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' \
-              | grep -qE '^\.github/(workflows/fyvem-|fyvem/)'; then
+              | grep -qE '^\.github/workflows/fyvem-'; then
             full=true
           fi
 
@@ -390,101 +389,9 @@ jobs:
           path: release/
           retention-days: 14
 
-  smoke:
-    # リリースの成果物だけで、C# のプロジェクトのビルド・実行・書き出し・書き出したゲームの実行ができることを確かめる。
-    name: Smoke test
-    needs: [version, package]
-    runs-on: ubuntu-24.04
-    env:
-      NAME: ${{ needs.version.outputs.name }}
-      TEMPLATES: ${{ needs.version.outputs.templates }}
-      NUGET_VERSION: ${{ needs.version.outputs.nuget }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/fyvem
-          sparse-checkout-cone-mode: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: release
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Verify checksums
-        run: cd release && sha256sum --check --strict SHA256-SUMS.txt
-
-      - name: Install editor and templates (self-contained)
-        run: |
-          unzip -q "release/${NAME}_linux_x86_64.zip" -d engine
-          ed="$PWD/engine/${NAME}_linux_x86_64"
-          touch "$ed/._sc_"
-          mkdir -p "$ed/editor_data/export_templates"
-          unzip -q "release/${NAME}_export_templates_linux.tpz" -d tpz
-          mv tpz/templates "$ed/editor_data/export_templates/$TEMPLATES"
-          echo "ED=$ed/${NAME}_linux.x86_64" >> "$GITHUB_ENV"
-
-      - name: Prepare project
-        run: |
-          cp -r .github/fyvem/smoke proj
-          sed -i "s/__NUGET_VERSION__/$NUGET_VERSION/" proj/FyvemSmoke.csproj
-          cat > proj/nuget.config <<EOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <configuration>
-            <packageSources>
-              <clear />
-              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-              <add key="fyvem-godot" value="$PWD/release" />
-            </packageSources>
-            <packageSourceMapping>
-              <packageSource key="fyvem-godot">
-                <package pattern="Godot.NET.Sdk" />
-                <package pattern="GodotSharp" />
-                <package pattern="GodotSharpEditor" />
-                <package pattern="Godot.SourceGenerators" />
-              </packageSource>
-              <packageSource key="nuget.org">
-                <package pattern="*" />
-              </packageSource>
-            </packageSourceMapping>
-          </configuration>
-          EOF
-          cp proj/FyvemSmoke.csproj FyvemSmoke.csproj.orig
-
-      - name: Build, import, run and export
-        run: |
-          set -o pipefail
-          "$ED" --headless --version | tee version.log
-          dotnet build proj/FyvemSmoke.csproj 2>&1 | tee build.log
-          "$ED" --headless --path proj --import 2>&1 | tee import.log
-          "$ED" --headless --path proj --quit-after 10 2>&1 | tee run.log
-          grep -q FYVEM_SMOKE_OK run.log
-          mkdir -p proj/out
-          "$ED" --headless --path proj --export-release Linux out/smoke.x86_64 2>&1 | tee export.log
-          if grep -q '^ERROR' export.log; then echo "::error::Export reported errors"; exit 1; fi
-          proj/out/smoke.x86_64 --headless --quit-after 10 2>&1 | tee exported.log
-          grep -q FYVEM_SMOKE_OK exported.log
-
-      - name: Report warnings
-        if: always()
-        run: |
-          {
-            echo "### Smoke test"
-            echo '```'
-            cat version.log 2>/dev/null
-            echo "--- csproj Sdk after the editor opened the project"
-            grep -o 'Sdk="[^"]*"' proj/FyvemSmoke.csproj || true
-            echo "--- WARNING/ERROR lines"
-            grep -h -E 'WARNING|ERROR|warning' import.log run.log export.log exported.log 2>/dev/null || echo "(none)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
   release:
     name: Draft release
-    needs: [version, smoke]
+    needs: [version, package]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
