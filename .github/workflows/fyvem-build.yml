@@ -200,6 +200,9 @@ jobs:
           path: tracy
 
       - name: Restore Godot build cache
+        # タグ（リリース）のビルドはキャッシュを使わない。Windows では、版のヘッダーが変わっても、それを読む .obj を
+        # 前の版のキャッシュから取り出すことがあった（4.8-fyvem.1 の最初のタグのビルド）。
+        if: needs.version.outputs.release != 'true'
         uses: ./.github/actions/godot-cache-restore
         with:
           cache-name: fyvem-${{ matrix.id }}
@@ -246,10 +249,25 @@ jobs:
           ls -l bin/
 
       - name: Save Godot build cache
+        if: needs.version.outputs.release != 'true'
         uses: ./.github/actions/godot-cache-save
         with:
           cache-name: fyvem-${{ matrix.id }}
         continue-on-error: true
+
+      - name: Check version status
+        # 実行ファイルに入っている版（fyvem<n>）が、このビルドの版だけであることを確かめる。
+        # Windows のコンソール版は本体を起動するだけの小さな実行ファイルで、版を持たないため除く。
+        run: |
+          for b in bin/godot.*; do
+            case "$b" in *.console.exe|*.pdb|*.debugsymbols|*.lib|*.exp|*.ilk) continue ;; esac
+            found=$(grep -a -o 'fyvem[0-9]\+' "$b" | sort -u | tr '\n' ' ')
+            echo "$b: $found"
+            if [ "$found" != "$GODOT_VERSION_STATUS " ]; then
+              echo "::error::$b has version status '$found' (expected $GODOT_VERSION_STATUS)"
+              exit 1
+            fi
+          done
 
       - name: Generate C# glue and build .NET assemblies
         if: matrix.editor
