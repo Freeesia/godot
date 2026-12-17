@@ -1,0 +1,412 @@
+# Fyvem のビルド（FYVEM_BUILD.md）。
+# - fyvem/<小版>（fyvem/4.8 等）への push: リリースと同じすべての成果物を作る（リリースは作らない）。
+# - fyvem/* への PR: テスト用の Linux エディター（単体テスト・glue・GDExtension の API の確認）と Windows エディター。
+#   Fyvem のワークフロー（.github/workflows/fyvem-*）を変えた PR は、リリースと同じすべての成果物を作る。
+# - <上流の版>-fyvem.<n> のタグ: すべての成果物を作り、下書きのリリースに置く。
+# - 手動: full を選ぶとすべての成果物を作る（リリースは作らない）。
+name: Fyvem build
+on:
+  pull_request:
+    branches: ["fyvem/**"]
+  push:
+    # fyvem/* への push（PR のマージ）でもすべてを作り、既定のブランチの SCons のキャッシュを PR に使わせる。
+    branches: ["fyvem/[0-9]+.[0-9]+"]
+    tags: ["*-fyvem.*"]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Build all release artifacts (no release is created)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}|${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUILD_NAME: fyvem
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SCONS_CACHE_MSVC_CONFIG: true
+  PYTHONIOENCODING: utf8
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      status: ${{ steps.v.outputs.status }}
+      tag: ${{ steps.v.outputs.tag }}
+      name: ${{ steps.v.outputs.name }}
+      templates: ${{ steps.v.outputs.templates }}
+      nuget: ${{ steps.v.outputs.nuget }}
+      release: ${{ steps.v.outputs.release }}
+      matrix: ${{ steps.v.outputs.matrix }}
+      full: ${{ steps.v.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            version.py
+          sparse-checkout-cone-mode: false
+
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          INPUT_FULL: ${{ inputs.full }}
+        run: |
+          major=$(sed -n 's/^major = \([0-9]*\)$/\1/p' version.py)
+          minor=$(sed -n 's/^minor = \([0-9]*\)$/\1/p' version.py)
+          patch=$(sed -n 's/^patch = \([0-9]*\)$/\1/p' version.py)
+          base="$major.$minor"; [ "$patch" != "0" ] && base="$base.$patch"
+
+          release=false; full=false; n=0
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^(.+)-fyvem\.([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" != "$base" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match <$base>-fyvem.<n>"; exit 1
+            fi
+            n=${BASH_REMATCH[2]}; release=true; full=true
+          elif [ "$INPUT_FULL" = "true" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            full=true
+          elif [ -n "$PR_NUMBER" ] && gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' \
+              | grep -qE '^\.github/workflows/fyvem-'; then
+            full=true
+          fi
+
+          all='[
+            {"id":"linux-editor","os":"ubuntu-24.04","platform":"linuxbsd","target":"editor","flags":"","editor":true},
+            {"id":"windows-editor","os":"windows-2025","platform":"windows","target":"editor","flags":"","editor":true},
+            {"id":"linux-template-release","os":"ubuntu-24.04","platform":"linuxbsd","target":"template_release","flags":"debug_symbols=yes separate_debug_symbols=yes"},
+            {"id":"linux-template-debug","os":"ubuntu-24.04","platform":"linuxbsd","target":"template_debug","flags":""},
+            {"id":"windows-template-release","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes separate_debug_symbols=yes"},
+            {"id":"windows-template-debug","os":"windows-2025","platform":"windows","target":"template_debug","flags":""},
+            {"id":"windows-template-tracy","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes profiler=tracy profiler_path=@WORKSPACE@/tracy","tracy":true}
+          ]'
+          if [ "$full" = "true" ]; then
+            matrix=$(jq -c '{include: .}' <<< "$all")
+          else
+            matrix=$(jq -c '{include: map(select(.id == "windows-editor"))}' <<< "$all")
+          fi
+
+          {
+            echo "status=fyvem$n"
+            echo "tag=$base-fyvem.$n"
+            echo "name=Godot_v$base-fyvem.${n}_mono"
+            echo "templates=$base.fyvem$n.mono"
+            echo "nuget=$major.$minor.$patch-fyvem.$n"
+            echo "release=$release"
+            echo "full=$full"
+            echo "matrix=$matrix"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    # 上流の CI と同じ dev_mode の Linux .NET エディターで、単体テスト・glue・C# のビルド・GDExtension の API を確かめる。
+    name: Linux editor tests
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GODOT_VERSION_STATUS: ${{ needs.version.outputs.status }}
+      BIN: ./bin/godot.linuxbsd.editor.x86_64.mono
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: fyvem-linux-editor-tests
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install libwayland-bin
+          python ./misc/scripts/install_accesskit.py
+
+      - name: Compilation
+        run: |
+          start=$(date +%s)
+          scons platform=linuxbsd target=editor dev_mode=yes module_text_server_fb_enabled=yes module_mono_enabled=yes \
+            accesskit=yes "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no
+          echo "::notice title=Compilation time::$(( $(date +%s) - start )) s"
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: fyvem-linux-editor-tests
+        continue-on-error: true
+
+      - name: Unit tests
+        run: |
+          $BIN --version
+          $BIN --headless --test --force-colors
+
+      - name: Generate C# glue and build .NET assemblies
+        run: |
+          $BIN --headless --generate-mono-glue ./modules/mono/glue
+          ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=linuxbsd --werror
+
+      - name: GDExtension API compatibility with 4.8-stable
+        # 既存のクラス・関数の形を変えていないことを、4.8-stable の extension_api.json と比べて確かめる（関数の追加は許す）。
+        run: |
+          curl -fsSL -o reference.json https://raw.githubusercontent.com/godotengine/godot-headers/godot-4.8-stable/extension_api.json
+          $BIN --headless --validate-extension-api reference.json 2>&1 | tee validate.log
+          if grep -q '^Validate extension JSON:' validate.log; then
+            echo "::error::The extension API is not compatible with 4.8-stable"; exit 1
+          fi
+
+      - name: Disk usage
+        if: always()
+        run: |
+          df -h "${{ github.workspace }}"
+          du -sh .scons_cache bin 2>/dev/null || true
+
+  build:
+    name: ${{ matrix.id }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
+    env:
+      GODOT_VERSION_STATUS: ${{ needs.version.outputs.status }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout Tracy
+        if: matrix.tracy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wolfpld/tracy
+          ref: e6b9ea460993a6f093283055ef3c98025b19f909 # v0.13.0
+          path: tracy
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: fyvem-${{ matrix.id }}
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.editor
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install dependencies (Linux)
+        if: matrix.platform == 'linuxbsd'
+        run: |
+          sudo apt-get update
+          sudo apt-get install libwayland-bin
+          python ./misc/scripts/install_accesskit.py
+
+      - name: Install dependencies (Windows)
+        if: matrix.platform == 'windows'
+        run: |
+          python ./misc/scripts/install_d3d12_sdk_windows.py
+          python ./misc/scripts/install_angle.py
+          python ./misc/scripts/install_accesskit.py
+
+      - name: Compilation
+        # 上流の godot-build は BUILD_NAME を gh に上書きするため使わず、同じ手順を直接書く。
+        run: |
+          if [ "${{ matrix.target }}" != "editor" ]; then
+            rm -rf editor
+          fi
+          extra=""
+          [ "${{ matrix.platform }}" = "windows" ] && extra="d3d12=yes angle=yes"
+          # profiler_path はビルドの各ディレクトリから読まれるため、絶対パスにする。
+          workspace="${GITHUB_WORKSPACE//\\//}"
+          flags="${{ matrix.flags }}"
+          flags="${flags//@WORKSPACE@/$workspace}"
+          start=$(date +%s)
+          scons platform=${{ matrix.platform }} target=${{ matrix.target }} arch=x86_64 module_mono_enabled=yes production=yes \
+            accesskit=yes $extra $flags "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no
+          echo "::notice title=Compilation time::$(( $(date +%s) - start )) s"
+          ls -l bin/
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: fyvem-${{ matrix.id }}
+        continue-on-error: true
+
+      - name: Generate C# glue and build .NET assemblies
+        if: matrix.editor
+        run: |
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            bin=./bin/godot.windows.editor.x86_64.mono.console.exe
+          else
+            bin=./bin/godot.linuxbsd.editor.x86_64.mono
+          fi
+          $bin --headless --version | tee bin/version.log
+          $bin --headless --generate-mono-glue ./modules/mono/glue
+          nupkgs=""
+          [ "${{ matrix.platform }}" = "linuxbsd" ] && nupkgs="--push-nupkgs-local ${{ github.workspace }}/nupkgs"
+          python ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=${{ matrix.platform }} $nupkgs
+
+      - name: Prepare artifact
+        run: |
+          rm -rf bin/build_deps bin/obj
+          find bin -maxdepth 1 \( -name '*.lib' -o -name '*.exp' -o -name '*.ilk' \) -delete
+          [ -f tracy/LICENSE ] && cp tracy/LICENSE bin/TRACY_LICENSE.txt
+          du -sh bin
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.id }}
+          path: bin/
+          retention-days: 14
+
+      - name: Upload NuGet packages
+        if: matrix.id == 'linux-editor'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nupkgs
+          path: nupkgs/*.nupkg
+          retention-days: 14
+
+      - name: Disk usage
+        if: always()
+        run: |
+          df -h "${{ github.workspace }}"
+          du -sh .scons_cache bin 2>/dev/null || true
+
+  package:
+    name: Package
+    needs: [version, build]
+    if: needs.version.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      NAME: ${{ needs.version.outputs.name }}
+      TEMPLATES: ${{ needs.version.outputs.templates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            LICENSE.txt
+            COPYRIGHT.txt
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: a
+
+      - name: Package
+        run: |
+          set -eu
+          out=$PWD/release
+          mkdir -p "$out" work
+          cd work
+
+          # エディター（Windows）
+          d=${NAME}_win64
+          mkdir "$d"
+          cp ../a/bin-windows-editor/godot.windows.editor.x86_64.mono.exe "$d/${NAME}_win64.exe"
+          cp ../a/bin-windows-editor/godot.windows.editor.x86_64.mono.console.exe "$d/${NAME}_win64_console.exe"
+          cp -r ../a/bin-windows-editor/GodotSharp "$d/"
+          cp ../LICENSE.txt ../COPYRIGHT.txt "$d/"
+          zip -q -9 -r "$out/$d.zip" "$d"
+
+          # エディター（Linux）
+          d=${NAME}_linux_x86_64
+          mkdir "$d"
+          cp ../a/bin-linux-editor/godot.linuxbsd.editor.x86_64.mono "$d/${NAME}_linux.x86_64"
+          chmod +x "$d/${NAME}_linux.x86_64"
+          cp -r ../a/bin-linux-editor/GodotSharp "$d/"
+          cp ../LICENSE.txt ../COPYRIGHT.txt "$d/"
+          zip -q -9 -r "$out/$d.zip" "$d"
+
+          # テンプレート（Windows・Linux。OS ごと）
+          mkdir -p tw/templates tl/templates symbols
+          echo "$TEMPLATES" > tw/templates/version.txt
+          echo "$TEMPLATES" > tl/templates/version.txt
+          for t in release debug; do
+            src=../a/bin-windows-template-$t/godot.windows.template_$t.x86_64.mono
+            cp "$src.exe" "tw/templates/windows_${t}_x86_64.exe"
+            cp "$src.console.exe" "tw/templates/windows_${t}_x86_64_console.exe"
+            src=../a/bin-linux-template-$t/godot.linuxbsd.template_$t.x86_64.mono
+            cp "$src" "tl/templates/linux_$t.x86_64"
+            chmod +x "tl/templates/linux_$t.x86_64"
+          done
+          (cd tw && zip -q -9 -r -D "$out/${NAME}_export_templates_windows.tpz" templates)
+          (cd tl && zip -q -9 -r -D "$out/${NAME}_export_templates_linux.tpz" templates)
+
+          # 計測用テンプレート（Tracy）
+          d=${NAME}_tracy_windows_release_x86_64
+          mkdir "$d"
+          cp ../a/bin-windows-template-tracy/godot.windows.template_release.x86_64.mono.exe "$d/windows_release_x86_64.exe"
+          cp ../a/bin-windows-template-tracy/godot.windows.template_release.x86_64.mono.console.exe "$d/windows_release_x86_64_console.exe"
+          cp ../a/bin-windows-template-tracy/TRACY_LICENSE.txt ../LICENSE.txt ../COPYRIGHT.txt "$d/"
+          zip -q -9 -r "$out/$d.zip" "$d"
+
+          # デバッグシンボル（テンプレート・リリース）
+          (cd ../a/bin-windows-template-release && zip -q -9 "$out/${NAME}_debugsymbols_windows_release_x86_64.zip" *.pdb)
+          (cd ../a/bin-linux-template-release && zip -q -9 "$out/${NAME}_debugsymbols_linux_release.x86_64.zip" *.debugsymbols)
+
+          # .NET のパッケージ
+          cp ../a/nupkgs/*.nupkg "$out/"
+
+          cd "$out"
+          sha256sum * > SHA256-SUMS.txt
+          cat SHA256-SUMS.txt
+          ls -l
+          {
+            echo "### Release artifacts"
+            echo '```'
+            ls -l
+            echo '```'
+            echo "### Editor version"
+            echo '```'
+            cat ../a/bin-windows-editor/version.log ../a/bin-linux-editor/version.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          retention-days: 14
+
+  release:
+    name: Draft release
+    needs: [version, package]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" \
+            --notes "Fyvem build of Godot ${TAG%-fyvem.*} (${TAG}). Changes: FYVEM_CHANGES.md. SHA-256: SHA256-SUMS.txt." \
+            release/*
