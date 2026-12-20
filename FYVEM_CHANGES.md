@@ -9,3 +9,4 @@
 
 | ID | 目的 | Fyvem の Issue/PR | 取り込み元 | 主に触るファイル | 状態 |
 |---|---|---|---|---|---|
+| occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |

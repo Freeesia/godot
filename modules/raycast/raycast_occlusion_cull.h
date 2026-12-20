@@ -156,7 +156,8 @@ private:
 	static const int TILE_RAYS = TILE_SIZE * TILE_SIZE;
 
 	RTCDevice ebr_device = nullptr;
-	RID_PtrOwner<Occluder> occluder_owner;
+	// Occluder3D resources are created on resource loader threads.
+	RID_PtrOwner<Occluder, true> occluder_owner;
 	HashMap<RID, Scenario> scenarios;
 	HashMap<RID, RaycastHZBuffer> buffers;
 	RSE::ViewportOcclusionCullingBuildQuality build_quality;
