@@ -35,6 +35,21 @@
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 
+JoltConcavePolygonShape3D::~JoltConcavePolygonShape3D() {
+	_wait_for_build();
+}
+
+void JoltConcavePolygonShape3D::_build_on_worker(void *p_shape) {
+	static_cast<JoltConcavePolygonShape3D *>(p_shape)->try_build();
+}
+
+void JoltConcavePolygonShape3D::_wait_for_build() {
+	if (build_task != WorkerThreadPool::INVALID_TASK_ID) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(build_task);
+		build_task = WorkerThreadPool::INVALID_TASK_ID;
+	}
+}
+
 JPH::ShapeRefC JoltConcavePolygonShape3D::_build() const {
 	const int vertex_count = (int)faces.size();
 	const int face_count = vertex_count / 3;
@@ -112,12 +127,19 @@ void JoltConcavePolygonShape3D::set_data(const Variant &p_data) {
 	const Variant maybe_back_face_collision = data.get("backface_collision", Variant());
 	ERR_FAIL_COND(maybe_back_face_collision.get_type() != Variant::BOOL);
 
+	_wait_for_build();
+
 	faces = maybe_faces;
 	back_face_collision = maybe_back_face_collision;
 
 	aabb = _calculate_aabb();
 
 	destroy();
+
+	// Invalid data is left to be reported by the physics thread, where the owners can be named.
+	if (faces.size() >= 3 && faces.size() % 3 == 0) {
+		build_task = WorkerThreadPool::get_singleton()->add_native_task(&_build_on_worker, this, false, "Jolt concave polygon shape");
+	}
 }
 
 String JoltConcavePolygonShape3D::to_string() const {

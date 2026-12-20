@@ -9,3 +9,4 @@
 
 | ID | 目的 | Fyvem の Issue/PR | 取り込み元 | 主に触るファイル | 状態 |
 |---|---|---|---|---|---|
+| jolt-concave-worker-build | 三角形の衝突形状（JoltConcavePolygonShape3D）を、データの設定時にワーカーで組み立てる。物体を物理の空間に入れるときに、物理のスレッドで組み立てない | Freeesia/Fyvem#143 | 自作 | `modules/jolt_physics/shapes/jolt_concave_polygon_shape_3d.cpp`・`.h` | 有効 |
