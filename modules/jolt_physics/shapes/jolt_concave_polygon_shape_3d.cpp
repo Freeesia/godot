@@ -37,7 +37,6 @@
 
 JPH::ShapeRefC JoltConcavePolygonShape3D::_build() const {
 	const int vertex_count = (int)faces.size();
-	const int face_count = vertex_count / 3;
 	const int excess_vertex_count = vertex_count % 3;
 
 	if (unlikely(vertex_count == 0)) {
@@ -47,10 +46,19 @@ JPH::ShapeRefC JoltConcavePolygonShape3D::_build() const {
 	ERR_FAIL_COND_V_MSG(vertex_count < 3, nullptr, vformat("Failed to build Jolt Physics concave polygon shape with %s. It must have a vertex count of at least 3. This shape belongs to %s.", to_string(), _owners_to_string()));
 	ERR_FAIL_COND_V_MSG(excess_vertex_count != 0, nullptr, vformat("Failed to build Jolt Physics concave polygon shape with %s. It must have a vertex count that is divisible by 3. This shape belongs to %s.", to_string(), _owners_to_string()));
 
-	JPH::TriangleList jolt_faces;
-	jolt_faces.reserve((size_t)face_count);
+	const JPH::ShapeSettings::ShapeResult shape_result = _create(faces);
+	ERR_FAIL_COND_V_MSG(shape_result.HasError(), nullptr, vformat("Failed to build Jolt Physics concave polygon shape with %s. It returned the following error: '%s'. This shape belongs to %s.", to_string(), to_godot(shape_result.GetError()), _owners_to_string()));
 
-	const Vector3 *faces_begin = &faces[0];
+	return shape_result.Get();
+}
+
+JPH::ShapeSettings::ShapeResult JoltConcavePolygonShape3D::_create(const PackedVector3Array &p_faces) {
+	const int vertex_count = (int)p_faces.size();
+
+	JPH::TriangleList jolt_faces;
+	jolt_faces.reserve((size_t)(vertex_count / 3));
+
+	const Vector3 *faces_begin = &p_faces[0];
 	const Vector3 *faces_end = faces_begin + vertex_count;
 	JPH::uint32 triangle_index = 0;
 
@@ -72,17 +80,14 @@ JPH::ShapeRefC JoltConcavePolygonShape3D::_build() const {
 	shape_settings.mActiveEdgeCosThresholdAngle = JoltProjectSettings::active_edge_threshold_cos;
 	shape_settings.mPerTriangleUserData = JoltProjectSettings::enable_ray_cast_face_index;
 
-	const JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
-	ERR_FAIL_COND_V_MSG(shape_result.HasError(), nullptr, vformat("Failed to build Jolt Physics concave polygon shape with %s. It returned the following error: '%s'. This shape belongs to %s.", to_string(), to_godot(shape_result.GetError()), _owners_to_string()));
-
-	return shape_result.Get();
+	return shape_settings.Create();
 }
 
-AABB JoltConcavePolygonShape3D::_calculate_aabb() const {
+AABB JoltConcavePolygonShape3D::_calculate_aabb(const PackedVector3Array &p_faces) {
 	AABB result;
 
-	for (int i = 0; i < faces.size(); ++i) {
-		const Vector3 &vertex = faces[i];
+	for (int i = 0; i < p_faces.size(); ++i) {
+		const Vector3 &vertex = p_faces[i];
 
 		if (i == 0) {
 			result.position = vertex;
@@ -115,9 +120,57 @@ void JoltConcavePolygonShape3D::set_data(const Variant &p_data) {
 	faces = maybe_faces;
 	back_face_collision = maybe_back_face_collision;
 
-	aabb = _calculate_aabb();
+	JPH::ShapeRefC prepared;
+	prepared_mutex.lock();
+	if (prepared_faces.ptr() == faces.ptr() && prepared_faces.size() == faces.size()) {
+		prepared = prepared_ref;
+		aabb = prepared_aabb;
+	}
+	prepared_faces = PackedVector3Array();
+	prepared_ref = nullptr;
+	prepared_mutex.unlock();
+
+	if (prepared == nullptr) {
+		aabb = _calculate_aabb(faces);
+	}
 
 	destroy();
+
+	if (prepared != nullptr) {
+		jolt_ref_mutex.lock();
+		jolt_ref = prepared;
+		jolt_ref_mutex.unlock();
+	}
+}
+
+void JoltConcavePolygonShape3D::prepare_data(const Variant &p_data) {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+
+	const Variant maybe_faces = Dictionary(p_data).get("faces", Variant());
+	if (maybe_faces.get_type() != Variant::PACKED_VECTOR3_ARRAY) {
+		return;
+	}
+
+	// Invalid data is left to set_data and the physics thread, which report it with the owners named.
+	const PackedVector3Array new_faces = maybe_faces;
+	if (new_faces.size() < 3 || new_faces.size() % 3 != 0) {
+		return;
+	}
+
+	const JPH::ShapeSettings::ShapeResult shape_result = _create(new_faces);
+	if (shape_result.HasError()) {
+		return;
+	}
+
+	const AABB new_aabb = _calculate_aabb(new_faces);
+
+	prepared_mutex.lock();
+	prepared_faces = new_faces;
+	prepared_aabb = new_aabb;
+	prepared_ref = shape_result.Get();
+	prepared_mutex.unlock();
 }
 
 String JoltConcavePolygonShape3D::to_string() const {

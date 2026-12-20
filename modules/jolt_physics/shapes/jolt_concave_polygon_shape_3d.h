@@ -37,9 +37,15 @@ class JoltConcavePolygonShape3D final : public JoltShape3D {
 	PackedVector3Array faces;
 	bool back_face_collision = false;
 
-	virtual JPH::ShapeRefC _build() const override;
+	// Fyvem: built by prepare_data on the thread that sets the data, and taken by set_data with the same faces.
+	Mutex prepared_mutex;
+	PackedVector3Array prepared_faces;
+	AABB prepared_aabb;
+	JPH::ShapeRefC prepared_ref;
 
-	AABB _calculate_aabb() const;
+	virtual JPH::ShapeRefC _build() const override;
+	static JPH::ShapeSettings::ShapeResult _create(const PackedVector3Array &p_faces);
+	static AABB _calculate_aabb(const PackedVector3Array &p_faces);
 
 public:
 	virtual ShapeType get_type() const override { return ShapeType::SHAPE_CONCAVE_POLYGON; }
@@ -48,6 +54,7 @@ public:
 
 	virtual Variant get_data() const override;
 	virtual void set_data(const Variant &p_data) override;
+	virtual void prepare_data(const Variant &p_data) override;
 
 	virtual float get_margin() const override { return 0.0f; }
 	virtual void set_margin(float p_margin) override {}

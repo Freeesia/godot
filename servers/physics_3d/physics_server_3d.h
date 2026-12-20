@@ -82,6 +82,8 @@ public:
 	virtual RID custom_shape_create() = 0;
 
 	virtual void shape_set_data(RID p_shape, const Variant &p_data) = 0;
+	// Fyvem: called on the thread that sets the data (such as a resource loading thread) before the data reaches the physics thread, so that the server can do the expensive part there.
+	virtual void shape_prepare_data(RID p_shape, const Variant &p_data) {}
 	virtual void shape_set_custom_solver_bias(RID p_shape, real_t p_bias) = 0;
 
 	virtual PS3DE::ShapeType shape_get_type(RID p_shape) const = 0;
