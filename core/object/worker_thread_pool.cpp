@@ -538,7 +538,8 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 
 			if (p_caller_pool_thread->pool->task_queue.first()) {
 				task_to_process = task_queue.first()->self();
-				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
+				// Fyvem: a server pump (physics, rendering) waits inside its step, so it does not run low-priority work such as resource loads meanwhile. has_pump_task is not restored after a nested task, so the current task is checked.
+				if (((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) || (p_caller_pool_thread->current_task->is_pump_task && task_to_process->low_priority)) {
 					task_to_process = nullptr;
 					_notify_threads(p_caller_pool_thread, 1, 0);
 				} else {
