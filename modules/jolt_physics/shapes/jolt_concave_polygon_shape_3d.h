@@ -32,16 +32,25 @@
 
 #include "jolt_shape_3d.h"
 
+#include "core/object/worker_thread_pool.h"
+
 class JoltConcavePolygonShape3D final : public JoltShape3D {
 	AABB aabb;
 	PackedVector3Array faces;
 	bool back_face_collision = false;
+	// Built on a worker once the data is set, so that adding a body to a space does not build it on the physics thread.
+	WorkerThreadPool::TaskID build_task = WorkerThreadPool::INVALID_TASK_ID;
 
 	virtual JPH::ShapeRefC _build() const override;
 
 	AABB _calculate_aabb() const;
 
+	static void _build_on_worker(void *p_shape);
+	void _wait_for_build();
+
 public:
+	virtual ~JoltConcavePolygonShape3D() override;
+
 	virtual ShapeType get_type() const override { return ShapeType::SHAPE_CONCAVE_POLYGON; }
 	virtual bool is_convex() const override { return false; }
 	virtual bool has_back_face_collision() const override { return back_face_collision; }
