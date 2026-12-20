@@ -31,10 +31,13 @@
 #pragma once
 
 #include "core/input/input.h"
+#include "core/os/mutex.h"
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 
 typedef uint32_t SDL_JoystickID;
-typedef struct SDL_Joystick SDL_Joystick;
-typedef struct SDL_Gamepad SDL_Gamepad;
 
 class JoypadSDL {
 public:
@@ -44,8 +47,62 @@ public:
 	void process_events();
 
 private:
+	// What the SDL side found when a device was attached, for the main thread to register it.
+	struct Attached {
+		SDL_JoystickID sdl_id;
+		String name;
+		StringName guid;
+		Dictionary info;
+		bool supports_force_feedback = false;
+		bool supports_motion_sensors = false;
+		bool has_light = false;
+		int num_touchpads = 0;
+		float motion_sensors_rate = 0.0f;
+	};
+
+	struct Event {
+		enum Type {
+			ATTACHED,
+			REMOVED,
+			AXIS,
+			BUTTON,
+			HAT,
+			TOUCHPAD,
+		};
+		Type type;
+		SDL_JoystickID sdl_id;
+		int index = 0;
+		int finger = 0;
+		float value = 0.0f;
+		bool pressed = false;
+		Vector2 position;
+	};
+
+	struct Request {
+		enum Type {
+			RUMBLE,
+			LIGHT,
+			MOTION_SENSORS,
+			CLOSE,
+		};
+		Type type;
+		SDL_JoystickID sdl_id;
+		uint16_t low_frequency = 0;
+		uint16_t high_frequency = 0;
+		uint32_t duration_ms = 0;
+		Color color;
+		bool enable = false;
+	};
+
+	struct MotionSample {
+		Vector3 accel;
+		Vector3 gyro;
+		bool fresh = false;
+	};
+
 	class Joypad : public Input::JoypadFeatures {
 	public:
+		JoypadSDL *owner = nullptr;
 		bool attached = false;
 		StringName guid;
 
@@ -53,6 +110,8 @@ private:
 
 		bool supports_force_feedback = false;
 		bool supports_motion_sensors = false;
+		bool has_light = false;
+		int num_touchpads = 0;
 		uint64_t ff_effect_timestamp = 0;
 
 		virtual bool has_joy_light() const override;
@@ -64,13 +123,42 @@ private:
 		virtual bool has_joy_vibration() const override;
 
 		virtual int get_joy_num_touchpads() const override;
-
-		SDL_Joystick *get_sdl_joystick() const;
-		SDL_Gamepad *get_sdl_gamepad() const;
 	};
 
+	// Main thread state.
 	Joypad joypads[Input::JOYPADS_MAX];
 	HashMap<SDL_JoystickID, int> sdl_instance_id_to_joypad_id;
+	LocalVector<Event> main_events;
+	LocalVector<Attached> main_attached;
 
-	void close_joypad(int p_pad_idx);
+	// Handed between the SDL side and the main thread under mutex.
+	Mutex mutex;
+	LocalVector<Event> events;
+	LocalVector<Attached> attached;
+	LocalVector<Request> requests;
+	HashMap<SDL_JoystickID, MotionSample> motion_samples;
+
+	// SDL side state.
+	LocalVector<SDL_JoystickID> opened;
+	LocalVector<SDL_JoystickID> opened_with_sensors;
+	LocalVector<Event> sdl_events;
+	LocalVector<Attached> sdl_attached;
+	LocalVector<Request> sdl_requests;
+
+	Error _sdl_initialize();
+	void _sdl_update();
+	void _sdl_attach(SDL_JoystickID p_sdl_id);
+	void _sdl_close(SDL_JoystickID p_sdl_id);
+	void _sdl_quit();
+
+#ifdef WINDOWS_ENABLED
+	// SDL on Windows pumps window messages to detect device changes, which can block for tens of
+	// milliseconds, so all SDL calls run on this thread instead of the main loop.
+	Thread thread;
+	SafeFlag exit_thread;
+	Semaphore initialized;
+	Error init_error = OK;
+
+	static void _thread_func(void *p_user);
+#endif
 };
