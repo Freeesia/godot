@@ -41,6 +41,7 @@ typedef uint32_t SDL_JoystickID;
 
 class JoypadSDL {
 public:
+	JoypadSDL();
 	~JoypadSDL();
 
 	Error initialize();
@@ -94,10 +95,10 @@ private:
 		bool enable = false;
 	};
 
-	struct MotionSample {
+	struct Motion {
+		SDL_JoystickID sdl_id;
 		Vector3 accel;
 		Vector3 gyro;
-		bool fresh = false;
 	};
 
 	class Joypad : public Input::JoypadFeatures {
@@ -130,25 +131,30 @@ private:
 	HashMap<SDL_JoystickID, int> sdl_instance_id_to_joypad_id;
 	LocalVector<Event> main_events;
 	LocalVector<Attached> main_attached;
+	LocalVector<Motion> main_motion;
 
-	// Handed between the SDL side and the main thread under mutex.
+	// Handed between the SDL side and the main thread. Only copies are made while holding the mutex,
+	// never calls into Input or SDL.
 	Mutex mutex;
 	LocalVector<Event> events;
 	LocalVector<Attached> attached;
 	LocalVector<Request> requests;
-	HashMap<SDL_JoystickID, MotionSample> motion_samples;
+	LocalVector<Motion> motion;
 
 	// SDL side state.
 	LocalVector<SDL_JoystickID> opened;
-	LocalVector<SDL_JoystickID> opened_with_sensors;
+	LocalVector<SDL_JoystickID> motion_sensors_enabled;
 	LocalVector<Event> sdl_events;
 	LocalVector<Attached> sdl_attached;
 	LocalVector<Request> sdl_requests;
+	LocalVector<Motion> sdl_motion;
 
+	void _push_request(const Request &p_request);
 	Error _sdl_initialize();
 	void _sdl_update();
 	void _sdl_attach(SDL_JoystickID p_sdl_id);
 	void _sdl_close(SDL_JoystickID p_sdl_id);
+	void _sdl_set_motion_sensors_enabled(SDL_JoystickID p_sdl_id, bool p_enable);
 	void _sdl_quit();
 
 #ifdef WINDOWS_ENABLED

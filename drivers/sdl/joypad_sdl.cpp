@@ -50,11 +50,19 @@
 		continue; \
 	}
 
+JoypadSDL::JoypadSDL() {
+	for (Joypad &joy : joypads) {
+		joy.owner = this;
+	}
+}
+
 JoypadSDL::~JoypadSDL() {
 #ifdef WINDOWS_ENABLED
 	exit_thread.set();
 	thread.wait_to_finish();
 #else
+	// Process any remaining input events
+	process_events();
 	_sdl_quit();
 #endif
 }
@@ -63,10 +71,14 @@ Error JoypadSDL::initialize() {
 #ifdef WINDOWS_ENABLED
 	thread.start(_thread_func, this);
 	initialized.wait();
-	ERR_FAIL_COND_V(init_error != OK, init_error);
+	if (init_error != OK) {
+		return init_error;
+	}
 #else
 	Error err = _sdl_initialize();
-	ERR_FAIL_COND_V(err != OK, err);
+	if (err != OK) {
+		return err;
+	}
 #endif
 
 	// Make sure that we handle already connected joypads when the driver is initialized.
@@ -75,26 +87,6 @@ Error JoypadSDL::initialize() {
 	print_verbose("SDL: Init OK!");
 	return OK;
 }
-
-#ifdef WINDOWS_ENABLED
-void JoypadSDL::_thread_func(void *p_user) {
-	Thread::set_name("SDL joypads");
-	JoypadSDL *joypad_sdl = static_cast<JoypadSDL *>(p_user);
-	joypad_sdl->init_error = joypad_sdl->_sdl_initialize();
-	if (joypad_sdl->init_error != OK) {
-		joypad_sdl->initialized.post();
-		return;
-	}
-	joypad_sdl->_sdl_update();
-	joypad_sdl->initialized.post();
-
-	while (!joypad_sdl->exit_thread.is_set()) {
-		OS::get_singleton()->delay_usec(1000);
-		joypad_sdl->_sdl_update();
-	}
-	joypad_sdl->_sdl_quit();
-}
-#endif
 
 Error JoypadSDL::_sdl_initialize() {
 	SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
@@ -112,24 +104,44 @@ Error JoypadSDL::_sdl_initialize() {
 	return OK;
 }
 
-void JoypadSDL::process_events() {
-	Input *input = Input::get_singleton();
+#ifdef WINDOWS_ENABLED
+void JoypadSDL::_thread_func(void *p_user) {
+	Thread::set_name("SDL joypads");
+	JoypadSDL *joypad_sdl = static_cast<JoypadSDL *>(p_user);
+	joypad_sdl->init_error = joypad_sdl->_sdl_initialize();
+	if (joypad_sdl->init_error != OK) {
+		joypad_sdl->initialized.post();
+		return;
+	}
+	joypad_sdl->_sdl_update();
+	joypad_sdl->initialized.post();
 
+	while (!joypad_sdl->exit_thread.is_set()) {
+		// Without a device only attaching has to be noticed. SDL's Windows driver itself rescans
+		// 300 ms after the device notification, so 16 ms adds little to that.
+		OS::get_singleton()->delay_usec(joypad_sdl->opened.is_empty() ? 16000 : 1000);
+		joypad_sdl->_sdl_update();
+	}
+	joypad_sdl->_sdl_quit();
+}
+#endif
+
+void JoypadSDL::process_events() {
 	// Update rumble first for it to be applied when we handle SDL events
 	for (int i = 0; i < Input::JOYPADS_MAX; i++) {
 		Joypad &joy = joypads[i];
 		if (joy.attached && joy.supports_force_feedback) {
-			uint64_t timestamp = input->get_joy_vibration_timestamp(i);
+			uint64_t timestamp = Input::get_singleton()->get_joy_vibration_timestamp(i);
 
 			// Update the joypad rumble only if there was a new vibration request
 			if (timestamp > joy.ff_effect_timestamp) {
 				joy.ff_effect_timestamp = timestamp;
 
-				Vector2 strength = input->get_joy_vibration_strength(i);
+				Vector2 strength = Input::get_singleton()->get_joy_vibration_strength(i);
 				// Invalid values for strength are filtered by Input::start_joy_vibration().
 
-				float duration = input->get_joy_vibration_duration(i);
-				uint32_t duration_ms = 0;
+				float duration = Input::get_singleton()->get_joy_vibration_duration(i);
+				Uint32 duration_ms = 0;
 				if (duration < 0.0f) {
 					continue; // Invalid duration.
 				} else if (duration == 0.0f) {
@@ -151,11 +163,10 @@ void JoypadSDL::process_events() {
 				Request request;
 				request.type = Request::RUMBLE;
 				request.sdl_id = joy.sdl_instance_idx;
-				request.low_frequency = static_cast<uint16_t>(strength.y * UINT16_MAX);
-				request.high_frequency = static_cast<uint16_t>(strength.x * UINT16_MAX);
+				request.low_frequency = static_cast<Uint16>(strength.y * UINT16_MAX);
+				request.high_frequency = static_cast<Uint16>(strength.x * UINT16_MAX);
 				request.duration_ms = duration_ms;
-				MutexLock lock(mutex);
-				requests.push_back(request);
+				_push_request(request);
 			}
 		}
 	}
@@ -168,45 +179,51 @@ void JoypadSDL::process_events() {
 		MutexLock lock(mutex);
 		SWAP(events, main_events);
 		SWAP(attached, main_attached);
+		SWAP(motion, main_motion);
 	}
 
 	uint32_t next_attached = 0;
 	for (const Event &event : main_events) {
+		// A new joypad was attached
 		if (event.type == Event::ATTACHED) {
 			const Attached &device = main_attached[next_attached++];
-			int joy_id = input->get_unused_joy_id();
+			int joy_id = Input::get_singleton()->get_unused_joy_id();
 			if (joy_id == -1) {
 				// There is no space for more joypads...
 				print_error("A new joypad was attached but couldn't allocate a new id for it because joypad limit was reached.");
 				Request request;
 				request.type = Request::CLOSE;
 				request.sdl_id = device.sdl_id;
-				MutexLock lock(mutex);
-				requests.push_back(request);
+				_push_request(request);
 				continue;
 			}
 
-			Joypad &joy = joypads[joy_id];
-			joy.owner = this;
-			joy.attached = true;
-			joy.sdl_instance_idx = device.sdl_id;
-			joy.supports_force_feedback = device.supports_force_feedback;
-			joy.supports_motion_sensors = device.supports_motion_sensors;
-			joy.has_light = device.has_light;
-			joy.num_touchpads = device.num_touchpads;
-			joy.guid = device.guid;
+			joypads[joy_id].attached = true;
+			joypads[joy_id].sdl_instance_idx = device.sdl_id;
+			joypads[joy_id].supports_force_feedback = device.supports_force_feedback;
+			joypads[joy_id].guid = device.guid;
+			joypads[joy_id].supports_motion_sensors = device.supports_motion_sensors;
+			joypads[joy_id].has_light = device.has_light;
+			joypads[joy_id].num_touchpads = device.num_touchpads;
 
 			sdl_instance_id_to_joypad_id.insert(device.sdl_id, joy_id);
 
-			input->joy_connection_changed(joy_id, true, device.name, joy.guid, device.info);
-			input->set_joy_features(joy_id, &joy);
+			Input::get_singleton()->joy_connection_changed(
+					joy_id,
+					true,
+					device.name,
+					joypads[joy_id].guid,
+					device.info);
 
-			if (joy.supports_motion_sensors) {
-				input->set_joy_motion_sensors_rate(joy_id, device.motion_sensors_rate);
+			Input::get_singleton()->set_joy_features(joy_id, &joypads[joy_id]);
+
+			if (joypads[joy_id].supports_motion_sensors) {
+				Input::get_singleton()->set_joy_motion_sensors_rate(joy_id, device.motion_sensors_rate);
 			}
 			continue;
 		}
 
+		// An event for an attached joypad
 		HashMap<SDL_JoystickID, int>::ConstIterator joy_id_it = sdl_instance_id_to_joypad_id.find(event.sdl_id);
 		if (!joy_id_it) {
 			continue;
@@ -215,22 +232,27 @@ void JoypadSDL::process_events() {
 
 		switch (event.type) {
 			case Event::REMOVED:
-				input->joy_connection_changed(joy_id, false, "");
+				Input::get_singleton()->joy_connection_changed(joy_id, false, "");
 				joypads[joy_id].attached = false;
 				sdl_instance_id_to_joypad_id.erase(event.sdl_id);
 				break;
+
 			case Event::AXIS:
-				input->joy_axis(joy_id, static_cast<JoyAxis>(event.index), event.value);
+				Input::get_singleton()->joy_axis(joy_id, static_cast<JoyAxis>(event.index), event.value);
 				break;
+
 			case Event::BUTTON:
-				input->joy_button(joy_id, static_cast<JoyButton>(event.index), event.pressed);
+				Input::get_singleton()->joy_button(joy_id, static_cast<JoyButton>(event.index), event.pressed);
 				break;
+
 			case Event::HAT:
-				input->joy_hat(joy_id, static_cast<HatMask>(event.index));
+				Input::get_singleton()->joy_hat(joy_id, static_cast<HatMask>(event.index));
 				break;
+
 			case Event::TOUCHPAD:
-				input->joy_touchpad(joy_id, event.index, event.finger, event.position, event.value, event.pressed);
+				Input::get_singleton()->joy_touchpad(joy_id, event.index, event.finger, event.position, event.value, event.pressed);
 				break;
+
 			case Event::ATTACHED:
 				break;
 		}
@@ -238,19 +260,18 @@ void JoypadSDL::process_events() {
 	main_events.clear();
 	main_attached.clear();
 
-	MutexLock lock(mutex);
-	for (int i = 0; i < Input::JOYPADS_MAX; i++) {
-		const Joypad &joy = joypads[i];
-		if (!joy.attached || !joy.supports_motion_sensors) {
-			continue;
+	for (const Motion &sample : main_motion) {
+		HashMap<SDL_JoystickID, int>::ConstIterator joy_id_it = sdl_instance_id_to_joypad_id.find(sample.sdl_id);
+		if (joy_id_it) {
+			Input::get_singleton()->joy_motion_sensors(joy_id_it->value, sample.accel, sample.gyro);
 		}
-		MotionSample *sample = motion_samples.getptr(joy.sdl_instance_idx);
-		if (sample == nullptr || !sample->fresh) {
-			continue;
-		}
-		sample->fresh = false;
-		input->joy_motion_sensors(i, sample->accel, sample->gyro);
 	}
+	main_motion.clear();
+}
+
+void JoypadSDL::_push_request(const Request &p_request) {
+	MutexLock lock(mutex);
+	requests.push_back(p_request);
 }
 
 void JoypadSDL::_sdl_update() {
@@ -266,11 +287,9 @@ void JoypadSDL::_sdl_update() {
 			case Request::LIGHT:
 				SDL_SetJoystickLED(SDL_GetJoystickFromID(request.sdl_id), request.color.get_r8(), request.color.get_g8(), request.color.get_b8());
 				break;
-			case Request::MOTION_SENSORS: {
-				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(request.sdl_id);
-				SDL_SetGamepadSensorEnabled(gamepad, SDL_SENSOR_ACCEL, request.enable);
-				SDL_SetGamepadSensorEnabled(gamepad, SDL_SENSOR_GYRO, request.enable);
-			} break;
+			case Request::MOTION_SENSORS:
+				_sdl_set_motion_sensors_enabled(request.sdl_id, request.enable);
+				break;
 			case Request::CLOSE:
 				_sdl_close(request.sdl_id);
 				break;
@@ -336,7 +355,8 @@ void JoypadSDL::_sdl_update() {
 					event.value = sdl_event.gaxis.value / (float)SDL_JOYSTICK_AXIS_MAX;
 				} else {
 					// Other axis go from SDL_JOYSTICK_AXIS_MIN to SDL_JOYSTICK_AXIS_MAX
-					event.value = ((sdl_event.gaxis.value - SDL_JOYSTICK_AXIS_MIN) / (float)(SDL_JOYSTICK_AXIS_MAX - SDL_JOYSTICK_AXIS_MIN) - 0.5f) * 2.0f;
+					event.value =
+							((sdl_event.gaxis.value - SDL_JOYSTICK_AXIS_MIN) / (float)(SDL_JOYSTICK_AXIS_MAX - SDL_JOYSTICK_AXIS_MIN) - 0.5f) * 2.0f;
 				}
 				break;
 
@@ -365,32 +385,56 @@ void JoypadSDL::_sdl_update() {
 		sdl_events.push_back(event);
 	}
 
-	if (sdl_events.is_empty() && opened_with_sensors.is_empty()) {
-		return;
-	}
-
-	MutexLock lock(mutex);
-	for (const Event &event : sdl_events) {
-		events.push_back(event);
-	}
-	sdl_events.clear();
-	for (Attached &device : sdl_attached) {
-		attached.push_back(std::move(device));
-	}
-	sdl_attached.clear();
-
-	for (SDL_JoystickID sdl_id : opened_with_sensors) {
+	for (SDL_JoystickID sdl_id : motion_sensors_enabled) {
 		SDL_Gamepad *gamepad = SDL_GetGamepadFromID(sdl_id);
 		float accel_data[3];
 		float gyro_data[3];
 		SDL_GetGamepadSensorData(gamepad, SDL_SENSOR_ACCEL, accel_data, 3);
 		SDL_GetGamepadSensorData(gamepad, SDL_SENSOR_GYRO, gyro_data, 3);
 
-		MotionSample &sample = motion_samples[sdl_id];
+		Motion sample;
+		sample.sdl_id = sdl_id;
 		sample.accel = Vector3(-accel_data[0], -accel_data[1], -accel_data[2]);
 		sample.gyro = Vector3(gyro_data[0], gyro_data[1], gyro_data[2]);
-		sample.fresh = true;
+		sdl_motion.push_back(sample);
 	}
+
+	if (sdl_events.is_empty() && sdl_motion.is_empty()) {
+		return;
+	}
+
+	MutexLock lock(mutex);
+	for (const Event &event : sdl_events) {
+		// While the main thread is stalled, keep only the latest value of an axis that is still
+		// waiting, as SDL itself does between updates. Other events keep their order.
+		if (event.type == Event::AXIS && !events.is_empty()) {
+			Event &last = events[events.size() - 1];
+			if (last.type == Event::AXIS && last.sdl_id == event.sdl_id && last.index == event.index) {
+				last.value = event.value;
+				continue;
+			}
+		}
+		events.push_back(event);
+	}
+	for (Attached &device : sdl_attached) {
+		attached.push_back(std::move(device));
+	}
+	for (const Motion &sample : sdl_motion) {
+		bool replaced = false;
+		for (Motion &waiting : motion) {
+			if (waiting.sdl_id == sample.sdl_id) {
+				waiting = sample;
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced) {
+			motion.push_back(sample);
+		}
+	}
+	sdl_events.clear();
+	sdl_attached.clear();
+	sdl_motion.clear();
 }
 
 void JoypadSDL::_sdl_attach(SDL_JoystickID p_sdl_id) {
@@ -432,21 +476,22 @@ void JoypadSDL::_sdl_attach(SDL_JoystickID p_sdl_id) {
 	device.has_light = SDL_GetBooleanProperty(propertiesID, SDL_PROP_JOYSTICK_CAP_RGB_LED_BOOLEAN, false) || SDL_GetBooleanProperty(propertiesID, SDL_PROP_JOYSTICK_CAP_MONO_LED_BOOLEAN, false);
 	device.num_touchpads = SDL_GetNumGamepadTouchpads(gamepad);
 
+	Dictionary &joypad_info = device.info;
 	// Skip Godot's mapping system if SDL already handles the joypad's mapping.
-	device.info["mapping_handled"] = SDL_IsGamepad(p_sdl_id);
-	device.info["raw_name"] = String::utf8(SDL_GetJoystickName(joy));
-	device.info["vendor_id"] = itos(SDL_GetJoystickVendor(joy));
-	device.info["product_id"] = itos(SDL_GetJoystickProduct(joy));
+	joypad_info["mapping_handled"] = SDL_IsGamepad(p_sdl_id);
+	joypad_info["raw_name"] = String::utf8(SDL_GetJoystickName(joy));
+	joypad_info["vendor_id"] = itos(SDL_GetJoystickVendor(joy));
+	joypad_info["product_id"] = itos(SDL_GetJoystickProduct(joy));
 
 	const String serial = String(SDL_GetJoystickSerial(joy));
 	if (!serial.is_empty()) {
-		device.info["serial_number"] = serial;
+		joypad_info["serial_number"] = serial;
 	}
 
 #if defined(WINDOWS_ENABLED) || defined(LINUXBSD_ENABLED) || defined(MACOS_ENABLED)
 	const uint64_t steam_handle = SDL_GetGamepadSteamHandle(gamepad);
 	if (steam_handle != 0) {
-		device.info["steam_input_index"] = itos(steam_handle);
+		joypad_info["steam_input_index"] = itos(steam_handle);
 	}
 #endif
 
@@ -454,14 +499,13 @@ void JoypadSDL::_sdl_attach(SDL_JoystickID p_sdl_id) {
 	const int player_index = SDL_GetJoystickPlayerIndex(joy);
 	if (player_index >= 0 && joy_guid.data[14] == 'x') { // See also "SDL_IsJoystickXInput" in "thirdparty/sdl/joystick/SDL_joystick.c".
 		// For XInput controllers SDL_GetJoystickPlayerIndex returns the XInput user index.
-		device.info["xinput_index"] = itos(player_index);
+		joypad_info["xinput_index"] = itos(player_index);
 	}
 #endif
 
 	if (device.supports_motion_sensors) {
 		// Data rate for all sensors should be the same.
 		device.motion_sensors_rate = SDL_GetGamepadSensorDataRate(gamepad, SDL_SENSOR_ACCEL);
-		opened_with_sensors.push_back(p_sdl_id);
 	}
 	opened.push_back(p_sdl_id);
 
@@ -473,8 +517,10 @@ void JoypadSDL::_sdl_attach(SDL_JoystickID p_sdl_id) {
 }
 
 void JoypadSDL::_sdl_close(SDL_JoystickID p_sdl_id) {
-	opened.erase(p_sdl_id);
-	opened_with_sensors.erase(p_sdl_id);
+	if (!opened.erase(p_sdl_id)) {
+		return;
+	}
+	motion_sensors_enabled.erase(p_sdl_id);
 
 	if (SDL_IsGamepad(p_sdl_id)) {
 		SDL_Gamepad *gamepad = SDL_GetGamepadFromID(p_sdl_id);
@@ -482,6 +528,17 @@ void JoypadSDL::_sdl_close(SDL_JoystickID p_sdl_id) {
 	} else {
 		SDL_Joystick *joy = SDL_GetJoystickFromID(p_sdl_id);
 		SDL_CloseJoystick(joy);
+	}
+}
+
+void JoypadSDL::_sdl_set_motion_sensors_enabled(SDL_JoystickID p_sdl_id, bool p_enable) {
+	SDL_Gamepad *gamepad = SDL_GetGamepadFromID(p_sdl_id);
+	SDL_SetGamepadSensorEnabled(gamepad, SDL_SENSOR_ACCEL, p_enable);
+	SDL_SetGamepadSensorEnabled(gamepad, SDL_SENSOR_GYRO, p_enable);
+
+	motion_sensors_enabled.erase(p_sdl_id);
+	if (p_enable && opened.has(p_sdl_id)) {
+		motion_sensors_enabled.push_back(p_sdl_id);
 	}
 }
 
@@ -497,12 +554,15 @@ bool JoypadSDL::Joypad::has_joy_light() const {
 }
 
 void JoypadSDL::Joypad::set_joy_light(const Color &p_color) {
+#ifdef WINDOWS_ENABLED
 	Request request;
 	request.type = Request::LIGHT;
 	request.sdl_id = sdl_instance_idx;
 	request.color = p_color;
-	MutexLock lock(owner->mutex);
-	owner->requests.push_back(request);
+	owner->_push_request(request);
+#else
+	SDL_SetJoystickLED(SDL_GetJoystickFromID(sdl_instance_idx), p_color.get_r8(), p_color.get_g8(), p_color.get_b8());
+#endif
 }
 
 bool JoypadSDL::Joypad::has_joy_motion_sensors() const {
@@ -510,12 +570,15 @@ bool JoypadSDL::Joypad::has_joy_motion_sensors() const {
 }
 
 void JoypadSDL::Joypad::set_joy_motion_sensors_enabled(bool p_enable) {
+#ifdef WINDOWS_ENABLED
 	Request request;
 	request.type = Request::MOTION_SENSORS;
 	request.sdl_id = sdl_instance_idx;
 	request.enable = p_enable;
-	MutexLock lock(owner->mutex);
-	owner->requests.push_back(request);
+	owner->_push_request(request);
+#else
+	owner->_sdl_set_motion_sensors_enabled(sdl_instance_idx, p_enable);
+#endif
 }
 
 bool JoypadSDL::Joypad::has_joy_vibration() const {
