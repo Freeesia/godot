@@ -21,7 +21,9 @@
 | エディター | `target=editor` |
 | テンプレート・リリース | `target=template_release debug_symbols=yes separate_debug_symbols=yes` |
 | テンプレート・デバッグ | `target=template_debug` |
-| 計測用テンプレート（Windows） | `target=template_release debug_symbols=yes profiler=tracy profiler_path=<Tracy v0.13.0 のソース>` |
+| 計測用テンプレート（Windows） | `target=template_release debug_symbols=yes profiler=tracy profiler_path=<Tracy v0.13.0 のソース> "cppdefines=TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST"` |
+
+計測用テンプレートの Tracy は、ローカルホスト（127.0.0.1）だけで待ち受け、UDP の放送を出さない。起動ごとに Windows のファイアウォールの確認を出さないため。
 
 Windows は MSVC で、`d3d12=yes angle=yes accesskit=yes` を付ける（依存は `misc/scripts/install_d3d12_sdk_windows.py`・`install_angle.py`・`install_accesskit.py` で取得する）。Linux は `accesskit=yes`。
 
