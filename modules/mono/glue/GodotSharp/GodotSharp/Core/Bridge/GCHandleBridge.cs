@@ -19,6 +19,26 @@ namespace Godot.Bridge
             }
         }
 
+        // Returns false and leaves the handle as it was if the target is still alive.
+        [UnmanagedCallersOnly]
+        internal static godot_bool FreeGCHandleIfTargetCollected(IntPtr gcHandlePtr)
+        {
+            try
+            {
+                var gcHandle = GCHandle.FromIntPtr(gcHandlePtr);
+                if (gcHandle.Target != null)
+                    return godot_bool.False;
+
+                CustomGCHandle.Free(gcHandle);
+                return godot_bool.True;
+            }
+            catch (Exception e)
+            {
+                ExceptionUtils.LogException(e);
+                return godot_bool.False;
+            }
+        }
+
         // Returns true, if releasing the provided handle is necessary for assembly unloading to succeed.
         // This check is not perfect and only intended to prevent things in GodotTools from being reloaded.
         [UnmanagedCallersOnly]
