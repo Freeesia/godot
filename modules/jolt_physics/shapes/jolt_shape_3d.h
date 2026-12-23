@@ -72,6 +72,8 @@ public:
 
 	virtual Variant get_data() const = 0;
 	virtual void set_data(const Variant &p_data) = 0;
+	// Fyvem: set_data with what the server prepared from the same data (PhysicsServer3D::shape_prepare_data), for the shape types that prepare.
+	virtual void set_prepared_data(const Variant &p_data, const Ref<RefCounted> &p_prepared) { set_data(p_data); }
 
 	virtual float get_margin() const = 0;
 	virtual void set_margin(float p_margin) = 0;
@@ -84,6 +86,8 @@ public:
 	JPH::ShapeRefC try_build();
 
 	void destroy();
+	// Fyvem: like destroy, but with the given shape in place before the owners are told, so that they do not build it again.
+	void replace(const JPH::ShapeRefC &p_jolt_ref);
 
 	const JPH::Shape *get_jolt_ref() const { return jolt_ref; }
 
