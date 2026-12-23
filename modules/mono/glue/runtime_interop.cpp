@@ -128,7 +128,7 @@ GCHandleIntPtr godotsharp_internal_object_get_associated_gchandle(Object *p_ptr)
 
 	if (data) {
 		CSharpScriptBinding &script_binding = ((RBMap<Object *, CSharpScriptBinding>::Element *)data)->get();
-		if (script_binding.inited) {
+		if (script_binding.inited.is_set()) {
 			MonoGCHandleData &gchandle = script_binding.gchandle;
 			return !gchandle.is_released() ? gchandle.get_intptr() : GCHandleIntPtr{ nullptr };
 		}
@@ -157,7 +157,7 @@ void godotsharp_internal_object_disposed(Object *p_ptr, GCHandleIntPtr p_gchandl
 
 	if (data) {
 		CSharpScriptBinding &script_binding = ((RBMap<Object *, CSharpScriptBinding>::Element *)data)->get();
-		if (script_binding.inited) {
+		if (script_binding.inited.is_set()) {
 			if (!script_binding.gchandle.is_released()) {
 				CSharpLanguage::release_binding_gchandle_thread_safe(p_gchandle_to_free, script_binding);
 			}
@@ -198,7 +198,11 @@ void godotsharp_internal_refcounted_disposed(Object *p_ptr, GCHandleIntPtr p_gch
 	void *data = CSharpLanguage::get_existing_instance_binding(rc);
 	if (data) {
 		CSharpScriptBinding &script_binding = ((RBMap<Object *, CSharpScriptBinding>::Element *)data)->get();
-		CSharpLanguage::release_disposed_binding_gchandle(p_gchandle_to_free, p_is_finalizer, script_binding);
+		if (p_is_finalizer) {
+			CSharpLanguage::release_collected_binding_gchandle(script_binding);
+		} else if (p_gchandle_to_free.value) { // Otherwise, the binding belongs to another managed instance
+			CSharpLanguage::release_disposed_binding_gchandle(script_binding);
+		}
 	}
 
 	// Unsafe refcount decrement. The managed instance also counts as a reference.
@@ -246,7 +250,7 @@ GCHandleIntPtr godotsharp_internal_unmanaged_get_instance_binding_managed(Object
 	return script_binding.gchandle.get_intptr();
 }
 
-GCHandleIntPtr godotsharp_internal_unmanaged_instance_binding_create_managed(Object *p_unmanaged, GCHandleIntPtr p_old_gchandle) {
+GCHandleIntPtr godotsharp_internal_unmanaged_instance_binding_create_managed(Object *p_unmanaged) {
 #ifdef DEBUG_ENABLED
 	CRASH_COND(!p_unmanaged);
 #endif
@@ -255,11 +259,11 @@ GCHandleIntPtr godotsharp_internal_unmanaged_instance_binding_create_managed(Obj
 	ERR_FAIL_NULL_V(data, { nullptr });
 	CSharpScriptBinding &script_binding = ((RBMap<Object *, CSharpScriptBinding>::Element *)data)->value();
 
-	// If the handle is no longer the old one, the finalizer already released it or another thread already replaced it.
-	CSharpLanguage::release_binding_gchandle_thread_safe(p_old_gchandle, script_binding);
+	// The finalizer may have already released the handle, or another thread may have already replaced it.
+	CSharpLanguage::release_collected_binding_gchandle(script_binding);
 
 	CSharpLanguage::get_instance_binding_with_setup(p_unmanaged);
-	ERR_FAIL_COND_V(!script_binding.inited, { nullptr });
+	ERR_FAIL_COND_V(!script_binding.inited.is_set(), { nullptr });
 
 	return script_binding.gchandle.get_intptr();
 }

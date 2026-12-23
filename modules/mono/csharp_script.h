@@ -36,6 +36,7 @@
 #include "core/doc_data.h"
 #include "core/object/script_language.h"
 #include "core/templates/rb_map.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/self_list.h"
 
 #ifdef TOOLS_ENABLED
@@ -451,10 +452,21 @@ public:
 };
 
 struct CSharpScriptBinding {
-	bool inited = false;
+	SafeFlag inited;
 	StringName type_name;
 	MonoGCHandleData gchandle;
 	Object *owner = nullptr;
+
+	void operator=(const CSharpScriptBinding &p_other) {
+		type_name = p_other.type_name;
+		gchandle = p_other.gchandle;
+		owner = p_other.owner;
+		inited.set_to(p_other.inited.is_set());
+	}
+
+	CSharpScriptBinding(const CSharpScriptBinding &p_other) {
+		*this = p_other;
+	}
 
 	CSharpScriptBinding() {}
 };
@@ -542,7 +554,8 @@ public:
 	static void release_script_gchandle(MonoGCHandleData &p_gchandle);
 	static void release_script_gchandle_thread_safe(GCHandleIntPtr p_gchandle_to_free, MonoGCHandleData &r_gchandle);
 	static void release_binding_gchandle_thread_safe(GCHandleIntPtr p_gchandle_to_free, CSharpScriptBinding &r_script_binding);
-	static void release_disposed_binding_gchandle(GCHandleIntPtr p_gchandle_to_free, bool p_is_finalizer, CSharpScriptBinding &r_script_binding);
+	static void release_collected_binding_gchandle(CSharpScriptBinding &r_script_binding);
+	static void release_disposed_binding_gchandle(CSharpScriptBinding &r_script_binding);
 
 	bool debug_break(const String &p_error, bool p_allow_continue = true);
 	bool debug_break_parse(const String &p_file, int p_line, const String &p_error);
