@@ -119,8 +119,6 @@ private:
 		bool pre_exited_languages : 1;
 		bool exited_languages : 1;
 		bool has_pump_task : 1; // Threads can only have one pump task.
-		// Fyvem: running a pump task, or a task nested in one, which a pump does not leave to low-priority work.
-		bool in_pump : 1;
 		Task *current_task = nullptr;
 		Task *awaited_task = nullptr; // Null if not awaiting the condition variable, or special value (YIELDING).
 		ConditionVariable cond_var;
@@ -131,8 +129,7 @@ private:
 				yield_is_over(false),
 				pre_exited_languages(false),
 				exited_languages(false),
-				has_pump_task(false),
-				in_pump(false) {}
+				has_pump_task(false) {}
 	};
 
 	TightLocalVector<ThreadData> threads;

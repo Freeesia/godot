@@ -59,7 +59,6 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 	int pool_thread_index = thread_ids[Thread::get_caller_id()];
 	ThreadData &curr_thread = threads[pool_thread_index];
 	Task *prev_task = nullptr; // In case this is recursively called.
-	bool prev_in_pump = false;
 
 	bool safe_for_nodes_backup = is_current_thread_safe_for_nodes();
 	CallQueue *call_queue_backup = MessageQueue::get_singleton() != MessageQueue::get_main_singleton() ? MessageQueue::get_singleton() : nullptr;
@@ -80,8 +79,6 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		prev_task = curr_thread.current_task;
 		curr_thread.current_task = p_task;
 		curr_thread.has_pump_task = p_task->is_pump_task;
-		prev_in_pump = curr_thread.in_pump;
-		curr_thread.in_pump = prev_in_pump || p_task->is_pump_task;
 		if (p_task->pending_notify_yield_over) {
 			curr_thread.yield_is_over = true;
 		}
@@ -168,7 +165,6 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 #ifdef THREADS_ENABLED
 	{
 		curr_thread.current_task = prev_task;
-		curr_thread.in_pump = prev_in_pump;
 		if (low_priority) {
 			low_priority_threads_used--;
 
@@ -541,18 +537,12 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 			}
 
 			if (p_caller_pool_thread->pool->task_queue.first()) {
-				// Fyvem: the first task this thread may take, not only the head. A server pump (physics, rendering) waits inside its step, so neither it nor a task nested in it runs low-priority work such as resource loads meanwhile.
-				for (SelfList<Task> *E = task_queue.first(); E; E = E->next()) {
-					Task *candidate = E->self();
-					if (!(((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && candidate->is_pump_task) || (p_caller_pool_thread->in_pump && candidate->low_priority))) {
-						task_to_process = candidate;
-						break;
-					}
-				}
-				if (task_to_process) {
-					task_queue.remove(&task_to_process->task_elem);
-				} else {
+				task_to_process = task_queue.first()->self();
+				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
+					task_to_process = nullptr;
 					_notify_threads(p_caller_pool_thread, 1, 0);
+				} else {
+					task_queue.remove(task_queue.first());
 				}
 			}
 
