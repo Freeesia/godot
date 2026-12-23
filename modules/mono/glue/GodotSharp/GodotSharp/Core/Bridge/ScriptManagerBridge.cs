@@ -1468,9 +1468,8 @@ namespace Godot.Bridge
 
                 if (target == null)
                 {
-                    CustomGCHandle.Free(oldGCHandle);
                     *outNewGCHandlePtr = IntPtr.Zero;
-                    return godot_bool.False; // Called after the managed side was collected, so nothing to do here
+                    return godot_bool.False; // Called after the managed side was collected. The caller still owns the old handle
                 }
 
                 // Release the current weak handle and replace it with a strong handle.

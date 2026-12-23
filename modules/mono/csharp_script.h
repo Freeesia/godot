@@ -542,6 +542,7 @@ public:
 	static void release_script_gchandle(MonoGCHandleData &p_gchandle);
 	static void release_script_gchandle_thread_safe(GCHandleIntPtr p_gchandle_to_free, MonoGCHandleData &r_gchandle);
 	static void release_binding_gchandle_thread_safe(GCHandleIntPtr p_gchandle_to_free, CSharpScriptBinding &r_script_binding);
+	static void release_disposed_binding_gchandle(GCHandleIntPtr p_gchandle_to_free, bool p_is_finalizer, CSharpScriptBinding &r_script_binding);
 
 	bool debug_break(const String &p_error, bool p_allow_continue = true);
 	bool debug_break_parse(const String &p_file, int p_line, const String &p_error);
