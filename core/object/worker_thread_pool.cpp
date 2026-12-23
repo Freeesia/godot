@@ -527,7 +527,7 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 					if (to_process || to_promote) {
 						// This thread must be left alone since it won't loop again.
 						p_caller_pool_thread->signaled = true;
-						_notify_threads(p_caller_pool_thread, to_process, to_promote, p_caller_pool_thread->has_pump_task);
+						_notify_threads(p_caller_pool_thread, to_process, to_promote);
 					}
 				}
 
