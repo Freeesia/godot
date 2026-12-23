@@ -603,8 +603,6 @@ protected:
 	// Prefer using derives_from.
 	bool _has_ancestry(AncestralClass p_class) const { return _ancestry & (uint32_t)p_class; }
 
-	virtual bool _uses_signal_mutex() const;
-
 	// Internal helper to get the current locale, taking into account the translation domain.
 	String _get_locale() const;
 
