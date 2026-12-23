@@ -125,22 +125,17 @@ void JoltConcavePolygonShape3D::set_data(const Variant &p_data) {
 	if (prepared_faces.ptr() == faces.ptr() && prepared_faces.size() == faces.size()) {
 		prepared = prepared_ref;
 		aabb = prepared_aabb;
+		prepared_faces = PackedVector3Array();
+		prepared_ref = nullptr;
 	}
-	prepared_faces = PackedVector3Array();
-	prepared_ref = nullptr;
+	// A result that does not match belongs to a later set_data of other faces, which takes it.
 	prepared_mutex.unlock();
 
 	if (prepared == nullptr) {
 		aabb = _calculate_aabb(faces);
 	}
 
-	destroy();
-
-	if (prepared != nullptr) {
-		jolt_ref_mutex.lock();
-		jolt_ref = prepared;
-		jolt_ref_mutex.unlock();
-	}
+	replace(prepared);
 }
 
 void JoltConcavePolygonShape3D::prepare_data(const Variant &p_data) {
@@ -148,8 +143,9 @@ void JoltConcavePolygonShape3D::prepare_data(const Variant &p_data) {
 		return;
 	}
 
-	const Variant maybe_faces = Dictionary(p_data).get("faces", Variant());
-	if (maybe_faces.get_type() != Variant::PACKED_VECTOR3_ARRAY) {
+	const Dictionary data = p_data;
+	const Variant maybe_faces = data.get("faces", Variant());
+	if (maybe_faces.get_type() != Variant::PACKED_VECTOR3_ARRAY || data.get("backface_collision", Variant()).get_type() != Variant::BOOL) {
 		return;
 	}
 

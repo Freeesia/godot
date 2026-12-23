@@ -86,6 +86,8 @@ public:
 	JPH::ShapeRefC try_build();
 
 	void destroy();
+	// Fyvem: like destroy, but with the given shape in place before the owners are told, so that they do not build it again.
+	void replace(const JPH::ShapeRefC &p_jolt_ref);
 
 	const JPH::Shape *get_jolt_ref() const { return jolt_ref; }
 
