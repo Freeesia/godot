@@ -72,8 +72,8 @@ public:
 
 	virtual Variant get_data() const = 0;
 	virtual void set_data(const Variant &p_data) = 0;
-	// Fyvem: may be called on another thread before set_data with the same data.
-	virtual void prepare_data(const Variant &p_data) {}
+	// Fyvem: set_data with what the server prepared from the same data (PhysicsServer3D::shape_prepare_data), for the shape types that prepare.
+	virtual void set_prepared_data(const Variant &p_data, const Ref<RefCounted> &p_prepared) { set_data(p_data); }
 
 	virtual float get_margin() const = 0;
 	virtual void set_margin(float p_margin) = 0;

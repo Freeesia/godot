@@ -95,10 +95,12 @@ public:
 	// Fyvem: prepares the data on the calling thread, except the main thread, before pushing it, so that the physics step does not do that work.
 	virtual void shape_set_data(RID p1, const Variant &p2) override {
 		if (ASYNC_COND_PUSH) {
-			if (!Thread::is_main_thread()) {
-				physics_server_3d->shape_prepare_data(p1, p2);
+			const Ref<RefCounted> prepared = Thread::is_main_thread() ? Ref<RefCounted>() : physics_server_3d->shape_prepare_data(p2);
+			if (prepared.is_valid()) {
+				command_queue.push(physics_server_3d, &PhysicsServer3D::shape_set_prepared_data, p1, p2, prepared);
+			} else {
+				command_queue.push(physics_server_3d, &PhysicsServer3D::shape_set_data, p1, p2);
 			}
-			command_queue.push(physics_server_3d, &PhysicsServer3D::shape_set_data, p1, p2);
 		} else {
 			command_queue.flush_if_pending();
 			physics_server_3d->shape_set_data(p1, p2);

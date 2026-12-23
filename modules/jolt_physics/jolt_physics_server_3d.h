@@ -137,7 +137,8 @@ public:
 	virtual RID custom_shape_create() override;
 
 	virtual void shape_set_data(RID p_shape, const Variant &p_data) override;
-	virtual void shape_prepare_data(RID p_shape, const Variant &p_data) override;
+	virtual Ref<RefCounted> shape_prepare_data(const Variant &p_data) const override;
+	virtual void shape_set_prepared_data(RID p_shape, const Variant &p_data, const Ref<RefCounted> &p_prepared) override;
 	virtual Variant shape_get_data(RID p_shape) const override;
 
 	virtual void shape_set_custom_solver_bias(RID p_shape, real_t p_bias) override;

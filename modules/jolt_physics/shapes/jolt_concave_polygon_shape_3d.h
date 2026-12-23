@@ -32,20 +32,26 @@
 
 #include "jolt_shape_3d.h"
 
+#include "core/object/ref_counted.h"
+
+// Fyvem: the shape and AABB that JoltConcavePolygonShape3D::prepare builds from the data on the thread that sets it.
+class JoltPreparedConcavePolygonShape3D final : public RefCounted {
+	GDCLASS(JoltPreparedConcavePolygonShape3D, RefCounted);
+
+public:
+	JPH::ShapeRefC shape;
+	AABB aabb;
+};
+
 class JoltConcavePolygonShape3D final : public JoltShape3D {
 	AABB aabb;
 	PackedVector3Array faces;
 	bool back_face_collision = false;
 
-	// Fyvem: built by prepare_data on the thread that sets the data, and taken by set_data with the same faces.
-	Mutex prepared_mutex;
-	PackedVector3Array prepared_faces;
-	AABB prepared_aabb;
-	JPH::ShapeRefC prepared_ref;
-
 	virtual JPH::ShapeRefC _build() const override;
 	static JPH::ShapeSettings::ShapeResult _create(const PackedVector3Array &p_faces);
 	static AABB _calculate_aabb(const PackedVector3Array &p_faces);
+	void _set_data(const Variant &p_data, const JoltPreparedConcavePolygonShape3D *p_prepared);
 
 public:
 	virtual ShapeType get_type() const override { return ShapeType::SHAPE_CONCAVE_POLYGON; }
@@ -54,7 +60,10 @@ public:
 
 	virtual Variant get_data() const override;
 	virtual void set_data(const Variant &p_data) override;
-	virtual void prepare_data(const Variant &p_data) override;
+	virtual void set_prepared_data(const Variant &p_data, const Ref<RefCounted> &p_prepared) override;
+
+	// Fyvem: builds the shape from the data alone, on any thread. Returns null for data that set_data does not accept, which the physics thread then reports with the owners named.
+	static Ref<RefCounted> prepare(const Variant &p_data);
 
 	virtual float get_margin() const override { return 0.0f; }
 	virtual void set_margin(float p_margin) override {}

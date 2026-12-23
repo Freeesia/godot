@@ -107,6 +107,14 @@ Variant JoltConcavePolygonShape3D::get_data() const {
 }
 
 void JoltConcavePolygonShape3D::set_data(const Variant &p_data) {
+	_set_data(p_data, nullptr);
+}
+
+void JoltConcavePolygonShape3D::set_prepared_data(const Variant &p_data, const Ref<RefCounted> &p_prepared) {
+	_set_data(p_data, Object::cast_to<JoltPreparedConcavePolygonShape3D>(p_prepared.ptr()));
+}
+
+void JoltConcavePolygonShape3D::_set_data(const Variant &p_data, const JoltPreparedConcavePolygonShape3D *p_prepared) {
 	ERR_FAIL_COND(p_data.get_type() != Variant::DICTIONARY);
 
 	const Dictionary data = p_data;
@@ -120,53 +128,36 @@ void JoltConcavePolygonShape3D::set_data(const Variant &p_data) {
 	faces = maybe_faces;
 	back_face_collision = maybe_back_face_collision;
 
-	JPH::ShapeRefC prepared;
-	prepared_mutex.lock();
-	if (prepared_faces.ptr() == faces.ptr() && prepared_faces.size() == faces.size()) {
-		prepared = prepared_ref;
-		aabb = prepared_aabb;
-		prepared_faces = PackedVector3Array();
-		prepared_ref = nullptr;
-	}
-	// A result that does not match belongs to a later set_data of other faces, which takes it.
-	prepared_mutex.unlock();
-
-	if (prepared == nullptr) {
-		aabb = _calculate_aabb(faces);
-	}
-
-	replace(prepared);
+	aabb = p_prepared != nullptr ? p_prepared->aabb : _calculate_aabb(faces);
+	replace(p_prepared != nullptr ? p_prepared->shape : JPH::ShapeRefC());
 }
 
-void JoltConcavePolygonShape3D::prepare_data(const Variant &p_data) {
+Ref<RefCounted> JoltConcavePolygonShape3D::prepare(const Variant &p_data) {
 	if (p_data.get_type() != Variant::DICTIONARY) {
-		return;
+		return Ref<RefCounted>();
 	}
 
 	const Dictionary data = p_data;
 	const Variant maybe_faces = data.get("faces", Variant());
 	if (maybe_faces.get_type() != Variant::PACKED_VECTOR3_ARRAY || data.get("backface_collision", Variant()).get_type() != Variant::BOOL) {
-		return;
+		return Ref<RefCounted>();
 	}
 
-	// Invalid data is left to set_data and the physics thread, which report it with the owners named.
 	const PackedVector3Array new_faces = maybe_faces;
 	if (new_faces.size() < 3 || new_faces.size() % 3 != 0) {
-		return;
+		return Ref<RefCounted>();
 	}
 
 	const JPH::ShapeSettings::ShapeResult shape_result = _create(new_faces);
 	if (shape_result.HasError()) {
-		return;
+		return Ref<RefCounted>();
 	}
 
-	const AABB new_aabb = _calculate_aabb(new_faces);
-
-	prepared_mutex.lock();
-	prepared_faces = new_faces;
-	prepared_aabb = new_aabb;
-	prepared_ref = shape_result.Get();
-	prepared_mutex.unlock();
+	Ref<JoltPreparedConcavePolygonShape3D> prepared;
+	prepared.instantiate();
+	prepared->shape = shape_result.Get();
+	prepared->aabb = _calculate_aabb(new_faces);
+	return prepared;
 }
 
 String JoltConcavePolygonShape3D::to_string() const {
