@@ -138,6 +138,17 @@ void JoltPhysicsServer3D::shape_set_data(RID p_shape, const Variant &p_data) {
 	shape->set_data(p_data);
 }
 
+Ref<RefCounted> JoltPhysicsServer3D::shape_prepare_data(const Variant &p_data) const {
+	return JoltConcavePolygonShape3D::prepare(p_data);
+}
+
+void JoltPhysicsServer3D::shape_set_prepared_data(RID p_shape, const Variant &p_data, const Ref<RefCounted> &p_prepared) {
+	JoltShape3D *shape = shape_owner.get_or_null(p_shape);
+	ERR_FAIL_NULL(shape);
+
+	shape->set_prepared_data(p_data, p_prepared);
+}
+
 Variant JoltPhysicsServer3D::shape_get_data(RID p_shape) const {
 	const JoltShape3D *shape = shape_owner.get_or_null(p_shape);
 	ERR_FAIL_NULL_V(shape, Variant());
