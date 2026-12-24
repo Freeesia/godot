@@ -1864,10 +1864,14 @@ private:
 		TightLocalVector<uint64_t> timestamp_cpu_result_values;
 		TightLocalVector<uint64_t> timestamp_result_values;
 		uint32_t timestamp_result_count = 0;
+		uint64_t timestamp_result_index = 0;
 		uint64_t index = 0;
 	};
 
 	uint32_t max_timestamp_query_elements = 0;
+
+	// Total time blocked on frame fences and on the swap chain.
+	uint64_t gpu_wait_time_usec = 0;
 
 	int frame = 0;
 	TightLocalVector<Frame> frames;
@@ -1930,10 +1934,12 @@ public:
 
 	void capture_timestamp(const String &p_name);
 	uint32_t get_captured_timestamps_count() const;
+	void set_captured_timestamps_frame(uint64_t p_frame);
 	uint64_t get_captured_timestamps_frame() const;
 	uint64_t get_captured_timestamp_gpu_time(uint32_t p_index) const;
 	uint64_t get_captured_timestamp_cpu_time(uint32_t p_index) const;
 	String get_captured_timestamp_name(uint32_t p_index) const;
+	uint64_t get_gpu_wait_time_usec() const { return gpu_wait_time_usec; }
 
 	/****************/
 	/**** LIMITS ****/

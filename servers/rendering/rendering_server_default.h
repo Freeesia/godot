@@ -65,8 +65,31 @@ class RenderingServerDefault : public RenderingServer {
 
 	static void _changes_changed() {}
 
-	uint64_t frame_profile_frame = 0;
+	struct FrameTimings {
+		uint64_t frame = 0;
+		uint64_t cpu_usec = 0;
+		uint64_t gpu_wait_usec = 0;
+		uint64_t sync_wait_usec = 0;
+		uint32_t main_thread_syncs = 0;
+		uint32_t other_thread_syncs = 0;
+		uint64_t gpu_frame = 0;
+		uint64_t gpu_usec = 0;
+	};
+
+	// Written by the render thread, read from any thread.
+	Mutex frame_profile_mutex;
+	FrameTimings frame_timings;
 	Vector<RenderingServerTypes::FrameProfileArea> frame_profile;
+
+	// Main thread only.
+	uint64_t sync_wait_usec = 0;
+	mutable uint32_t main_thread_syncs = 0;
+
+	mutable std::atomic<uint32_t> other_thread_syncs{ 0 };
+
+	// Render thread only.
+	uint64_t render_begin_usec = 0;
+	uint64_t render_begin_gpu_wait_usec = 0;
 
 	double frame_setup_time = 0;
 
@@ -87,7 +110,18 @@ class RenderingServerDefault : public RenderingServer {
 	void _thread_loop();
 	static void _thread_loop(void *p_user);
 
-	void _draw(bool p_swap_buffers, double frame_step);
+	void _draw(bool p_swap_buffers, double frame_step, FrameTimings p_timings);
+	void _set_frame_profiling_enabled(bool p_enable);
+	static uint64_t _get_gpu_wait_time_usec();
+
+	_FORCE_INLINE_ void _count_sync() const {
+		if (Thread::is_main_thread()) {
+			main_thread_syncs++;
+		} else {
+			other_thread_syncs++;
+		}
+	}
+
 	void _tick();
 	void _pre_draw(bool p_will_draw);
 	void _run_post_draw_steps();
@@ -120,9 +154,11 @@ public:
 #define ASYNC_COND_PUSH_AND_SYNC (Thread::get_caller_id() != server_thread)
 
 #ifdef DEBUG_SYNC
-#define SYNC_DEBUG print_line("sync on: " + String(__FUNCTION__));
+#define SYNC_DEBUG \
+	_count_sync(); \
+	print_line("sync on: " + String(__FUNCTION__));
 #else
-#define SYNC_DEBUG
+#define SYNC_DEBUG _count_sync();
 #endif
 
 #ifdef DEBUG_ENABLED
@@ -1204,8 +1240,7 @@ public:
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const override;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) override;
-	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile() override;
-	virtual uint64_t get_frame_profile_frame() override;
+	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile(uint64_t &r_frame) override;
 
 	virtual RID get_test_cube() override;
 

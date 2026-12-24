@@ -1663,6 +1663,16 @@
 				Returns the default clear color which is used when a specific clear color has not been selected. See also [method set_default_clear_color].
 			</description>
 		</method>
+		<method name="get_frame_profile">
+			<return type="Dictionary" />
+			<description>
+				Returns the timestamps captured during the last frame whose GPU results are available, without waiting for the render thread. All passes are captured while [method set_frame_profiling_enabled] is enabled; otherwise, only the viewports with [method viewport_set_measure_render_time] enabled are. The dictionary has the following keys:
+				- [code]frame[/code]: The value of [method Engine.get_frames_drawn] when the frame was drawn. When using the Compatibility renderer, this does not match the measured frame.
+				- [code]names[/code]: A [PackedStringArray] with the name of each timestamp. Names starting with [code]&gt;[/code] and [code]&lt;[/code] open and close a group.
+				- [code]gpu_msec[/code]: A [PackedFloat64Array] with the GPU time of each timestamp in milliseconds, relative to the first one. A pass lasts until the next timestamp.
+				- [code]cpu_msec[/code]: The same as [code]gpu_msec[/code], for the CPU time at which each pass was recorded.
+			</description>
+		</method>
 		<method name="get_frame_setup_time_cpu" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -3667,6 +3677,14 @@
 			<param index="0" name="color" type="Color" />
 			<description>
 				Sets the default clear color which is used when a specific clear color has not been selected. See also [method get_default_clear_color].
+			</description>
+		</method>
+		<method name="set_frame_profiling_enabled">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				If [param enable] is [code]true[/code], captures a timestamp for every rendering pass. See [method get_frame_profile].
+				[b]Note:[/b] Rendering commands can't be reordered across timestamps, so this can change the time taken by the frame.
 			</description>
 		</method>
 		<method name="shader_create">
@@ -6308,6 +6326,30 @@
 		</constant>
 		<constant name="RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION" value="10" enum="RenderingInfo">
 			Number of pipeline compilations that were triggered to optimize the current scene. These compilations are done in the background and should not cause any stutters whatsoever.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_FRAME" value="11" enum="RenderingInfo">
+			The value of [method Engine.get_frames_drawn] for the last frame that finished rendering on the CPU. [constant RENDERING_INFO_RENDER_CPU_TIME], [constant RENDERING_INFO_RENDER_GPU_WAIT_TIME], [constant RENDERING_INFO_SYNC_WAIT_TIME], [constant RENDERING_INFO_MAIN_THREAD_SYNCS] and [constant RENDERING_INFO_OTHER_THREAD_SYNCS] belong to this frame. When read in [signal frame_pre_draw], this is always the previous frame.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_CPU_TIME" value="12" enum="RenderingInfo">
+			Time spent rendering the frame on the CPU, in microseconds. Does not include [constant RENDERING_INFO_RENDER_GPU_WAIT_TIME]. With a separate render thread, this includes all commands processed by that thread since the previous frame. Otherwise, only drawing the frame is included.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_GPU_WAIT_TIME" value="13" enum="RenderingInfo">
+			Time spent waiting for the GPU and the display while rendering the frame, in microseconds. This includes the submission of the last command buffer when it is presented in the same call. Always [code]0[/code] when using the Compatibility renderer.
+		</constant>
+		<constant name="RENDERING_INFO_SYNC_WAIT_TIME" value="14" enum="RenderingInfo">
+			Time the main thread waited for the render thread to finish the previous frame before drawing this one, in microseconds. Calls to [method force_sync] are also included. Always [code]0[/code] without a separate render thread.
+		</constant>
+		<constant name="RENDERING_INFO_MAIN_THREAD_SYNCS" value="15" enum="RenderingInfo">
+			Number of RenderingServer calls made by the main thread since the previous frame that had to wait for the render thread to return a value. Does not include [method force_sync] or the wait in [constant RENDERING_INFO_SYNC_WAIT_TIME]. Always [code]0[/code] without a separate render thread.
+		</constant>
+		<constant name="RENDERING_INFO_OTHER_THREAD_SYNCS" value="16" enum="RenderingInfo">
+			The same as [constant RENDERING_INFO_MAIN_THREAD_SYNCS], for calls made by all other threads. Without a separate render thread, these calls wait for the main thread instead, so this is not always [code]0[/code].
+		</constant>
+		<constant name="RENDERING_INFO_GPU_FRAME" value="17" enum="RenderingInfo">
+			The value of [method Engine.get_frames_drawn] for the frame that [constant RENDERING_INFO_GPU_TIME] belongs to. The GPU finishes later than the CPU, so this is older than [constant RENDERING_INFO_RENDER_FRAME]. When using the Compatibility renderer, this does not match the measured frame.
+		</constant>
+		<constant name="RENDERING_INFO_GPU_TIME" value="18" enum="RenderingInfo">
+			GPU time between the first and the last captured timestamp of the frame, in microseconds. [code]0[/code] if none was captured. See [method get_frame_profile].
 		</constant>
 		<constant name="PIPELINE_SOURCE_CANVAS" value="0" enum="PipelineSource">
 			Pipeline compilation that was triggered by the 2D canvas renderer.
