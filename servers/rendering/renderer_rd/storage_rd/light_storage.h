@@ -251,6 +251,9 @@ private:
 		float baked_exposure = 1.0;
 
 		Dependency dependency;
+
+		// Its reflection is always black, so it needs no space in the atlas.
+		bool draws_nothing() const { return interior && cull_mask == 0; }
 	};
 	mutable RID_Owner<ReflectionProbe, true> reflection_probe_owner;
 

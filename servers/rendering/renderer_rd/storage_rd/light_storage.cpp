@@ -1694,7 +1694,7 @@ bool LightStorage::reflection_probe_instance_needs_redraw(RID p_instance) {
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (rpi->rendering) {
+	if (rpi->rendering || reflection_probe_owner.get_or_null(rpi->probe)->draws_nothing()) {
 		return false;
 	}
 
@@ -1713,7 +1713,7 @@ bool LightStorage::reflection_probe_instance_has_reflection(RID p_instance) {
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	return rpi->atlas.is_valid();
+	return rpi->atlas.is_valid() || reflection_probe_owner.get_or_null(rpi->probe)->draws_nothing();
 }
 
 bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_reflection_atlas) {
@@ -1726,6 +1726,10 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 
 	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
+
+	if (reflection_probe_owner.get_or_null(rpi->probe)->draws_nothing()) {
+		return false;
+	}
 
 	if (atlas->render_buffers.is_null()) {
 		atlas->render_buffers.instantiate();
@@ -2046,6 +2050,9 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		if (p_render_data->camera_attributes.is_valid()) {
 			float exposure = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
 			reflection_ubo.exposure_normalization = exposure / probe->baked_exposure;
+		}
+		if (probe->draws_nothing()) {
+			reflection_ubo.exposure_normalization = 0.0;
 		}
 
 		Color ambient_linear = probe->ambient_color.srgb_to_linear();
