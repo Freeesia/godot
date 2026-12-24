@@ -5318,6 +5318,11 @@ void Main::cleanup(bool p_force) {
 
 	ResourceLoader::clear_translation_remaps();
 
+	if (rendering_server) {
+		// The render thread is not a WorkerThreadPool thread, so exit_languages_threads() doesn't wait for it.
+		RenderingServer::get_singleton()->sync();
+	}
+
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
 	ScriptServer::finish_languages();

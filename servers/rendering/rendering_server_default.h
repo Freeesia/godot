@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/object/worker_thread_pool.h"
 #include "core/os/thread.h"
 #include "core/templates/command_queue_mt.h"
 #include "core/templates/hash_map.h"
@@ -80,15 +79,17 @@ class RenderingServerDefault : public RenderingServer {
 	mutable CommandQueueMT command_queue;
 
 	Thread::ID server_thread = Thread::MAIN_ID;
-	WorkerThreadPool::TaskID server_task_id = WorkerThreadPool::INVALID_TASK_ID;
+	Thread render_thread;
 	bool exit = false;
 	bool create_thread = false;
 
-	void _assign_mt_ids(WorkerThreadPool::TaskID p_pump_task_id);
 	void _thread_exit();
 	void _thread_loop();
+	static void _thread_loop(void *p_user);
 
 	void _draw(bool p_swap_buffers, double frame_step);
+	void _tick();
+	void _pre_draw(bool p_will_draw);
 	void _run_post_draw_steps();
 	void _init();
 	void _finish();
@@ -224,7 +225,21 @@ public:
 	}
 
 	//these go through command queue if they are in another thread
-	FUNC3(texture_2d_update, RID, const Ref<Image> &, int)
+	virtual void texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) override {
+		WRITE_ACTION
+		if (ASYNC_COND_PUSH) {
+			// A retained Image can still be edited by its caller (for example a
+			// font atlas). Queue a value snapshot, with copy-on-write pixel data.
+			Ref<Image> snapshot;
+			if (p_image.is_valid()) {
+				snapshot = p_image->duplicate();
+			}
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::texture_2d_update, p_texture, snapshot, p_layer);
+		} else {
+			command_queue.flush_if_pending();
+			RSG::texture_storage->texture_2d_update(p_texture, p_image, p_layer);
+		}
+	}
 	FUNC2(texture_3d_update, RID, const Vector<Ref<Image>> &)
 	FUNC4(texture_external_update, RID, int, int, uint64_t)
 	FUNC2(texture_proxy_update, RID, RID)
