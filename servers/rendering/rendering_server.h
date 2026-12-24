@@ -153,6 +153,7 @@ public:
 	virtual void texture_2d_attach_streaming_state(RID p_texture, RID p_streaming_state) = 0;
 
 	Array _texture_debug_usage_bind();
+	Dictionary _get_frame_profile_bind();
 
 	virtual void texture_set_force_redraw_if_visible(RID p_texture, bool p_enable) = 0;
 
@@ -993,8 +994,7 @@ public:
 	virtual String get_video_adapter_api_version() const = 0;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) = 0;
-	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile() = 0;
-	virtual uint64_t get_frame_profile_frame() = 0;
+	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile(uint64_t &r_frame) = 0;
 
 	virtual double get_frame_setup_time_cpu() const = 0;
 

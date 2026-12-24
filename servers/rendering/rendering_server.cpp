@@ -58,6 +58,20 @@ RenderingServer *RenderingServer::create() {
 	return nullptr;
 }
 
+Dictionary RenderingServer::_get_frame_profile_bind() {
+	uint64_t frame = 0;
+	const Vector<RenderingServerTypes::FrameProfileArea> areas = get_frame_profile(frame);
+	PackedStringArray names;
+	PackedFloat64Array gpu_msec;
+	PackedFloat64Array cpu_msec;
+	for (const RenderingServerTypes::FrameProfileArea &area : areas) {
+		names.push_back(area.name);
+		gpu_msec.push_back(area.gpu_msec);
+		cpu_msec.push_back(area.cpu_msec);
+	}
+	return Dictionary({ { "frame", frame }, { "names", names }, { "gpu_msec", gpu_msec }, { "cpu_msec", cpu_msec } });
+}
+
 Array RenderingServer::_texture_debug_usage_bind() {
 	List<RenderingServerTypes::TextureInfo> list;
 	texture_debug_usage(&list);
@@ -3551,6 +3565,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_render_loop_enabled", "enabled"), &RenderingServer::set_render_loop_enabled);
 
 	ClassDB::bind_method(D_METHOD("get_frame_setup_time_cpu"), &RenderingServer::get_frame_setup_time_cpu);
+	ClassDB::bind_method(D_METHOD("set_frame_profiling_enabled", "enable"), &RenderingServer::set_frame_profiling_enabled);
+	ClassDB::bind_method(D_METHOD("get_frame_profile"), &RenderingServer::_get_frame_profile_bind);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_loop_enabled"), "set_render_loop_enabled", "is_render_loop_enabled");
 
@@ -3565,6 +3581,14 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_FRAME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_CPU_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_GPU_WAIT_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_SYNC_WAIT_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_MAIN_THREAD_SYNCS);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_OTHER_THREAD_SYNCS);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_GPU_FRAME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_GPU_TIME);
 
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_CANVAS);
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_MESH);

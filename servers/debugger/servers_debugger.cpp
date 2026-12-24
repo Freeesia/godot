@@ -374,13 +374,14 @@ public:
 	void add(const Array &p_data) {}
 
 	void tick(double p_frame_time, double p_process_time, double p_physics_time, double p_physics_frame_time) {
-		Vector<RenderingServerTypes::FrameProfileArea> profile_areas = RS::get_singleton()->get_frame_profile();
 		ServersDebugger::VisualProfilerFrame frame;
+		uint64_t frame_number = 0;
+		Vector<RenderingServerTypes::FrameProfileArea> profile_areas = RS::get_singleton()->get_frame_profile(frame_number);
 		if (!profile_areas.size()) {
 			return;
 		}
 
-		frame.frame_number = RS::get_singleton()->get_frame_profile_frame();
+		frame.frame_number = frame_number;
 		frame.areas.append_array(profile_areas);
 		EngineDebugger::get_singleton()->send_message("visual:profile_frame", frame.serialize());
 	}
