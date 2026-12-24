@@ -1771,8 +1771,10 @@ bool LightStorage::reflection_probe_instance_begin_render(RID p_instance, RID p_
 			tf.mipmaps = mipmaps;
 			tf.width = atlas->reflection_texture_size;
 			tf.height = atlas->reflection_texture_size;
-			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage);
+			tf.usage_bits = get_reflection_probe_color_usage_bits(use_storage) | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 			atlas->reflection = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			// Probes are used before all of their roughness mipmaps are rendered.
+			RD::get_singleton()->texture_clear(atlas->reflection, Color(0, 0, 0, 0), 0, tf.mipmaps, 0, tf.array_layers);
 		}
 		{
 			RD::TextureFormat tf;

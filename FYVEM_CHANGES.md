@@ -11,3 +11,4 @@
 |---|---|---|---|---|---|
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
+| reflection-atlas-clear | ReflectionProbe の映り込みの画像を、作るときに黒で消去する。粗さの段を描き終わるまでの数フレーム、前に使われたメモリーの中身が映るため | Freeesia/Fyvem#11 | 自作（上流 godotengine/godot#53530 は未修正） | `servers/rendering/renderer_rd/storage_rd/light_storage.cpp` | 有効 |
