@@ -1667,7 +1667,7 @@
 			<return type="Dictionary" />
 			<description>
 				Returns the timestamps captured during the last frame whose GPU results are available, without waiting for the render thread. All passes are captured while [method set_frame_profiling_enabled] is enabled; otherwise, only the viewports with [method viewport_set_measure_render_time] enabled are. The dictionary has the following keys:
-				- [code]frame[/code]: The value of [method Engine.get_frames_drawn] when the frame was drawn.
+				- [code]frame[/code]: The value of [method Engine.get_frames_drawn] when the frame was drawn. When using the Compatibility renderer, this does not match the measured frame.
 				- [code]names[/code]: A [PackedStringArray] with the name of each timestamp. Names starting with [code]&gt;[/code] and [code]&lt;[/code] open and close a group.
 				- [code]gpu_msec[/code]: A [PackedFloat64Array] with the GPU time of each timestamp in milliseconds, relative to the first one. A pass lasts until the next timestamp.
 				- [code]cpu_msec[/code]: The same as [code]gpu_msec[/code], for the CPU time at which each pass was recorded.
@@ -6343,10 +6343,10 @@
 			Number of RenderingServer calls made by the main thread since the previous frame that had to wait for the render thread to return a value. Does not include [method force_sync] or the wait in [constant RENDERING_INFO_SYNC_WAIT_TIME]. Always [code]0[/code] without a separate render thread.
 		</constant>
 		<constant name="RENDERING_INFO_OTHER_THREAD_SYNCS" value="16" enum="RenderingInfo">
-			The same as [constant RENDERING_INFO_MAIN_THREAD_SYNCS], for calls made by all other threads.
+			The same as [constant RENDERING_INFO_MAIN_THREAD_SYNCS], for calls made by all other threads. Without a separate render thread, these calls wait for the main thread instead, so this is not always [code]0[/code].
 		</constant>
 		<constant name="RENDERING_INFO_GPU_FRAME" value="17" enum="RenderingInfo">
-			The value of [method Engine.get_frames_drawn] for the frame that [constant RENDERING_INFO_GPU_TIME] belongs to. The GPU finishes later than the CPU, so this is older than [constant RENDERING_INFO_RENDER_FRAME].
+			The value of [method Engine.get_frames_drawn] for the frame that [constant RENDERING_INFO_GPU_TIME] belongs to. The GPU finishes later than the CPU, so this is older than [constant RENDERING_INFO_RENDER_FRAME]. When using the Compatibility renderer, this does not match the measured frame.
 		</constant>
 		<constant name="RENDERING_INFO_GPU_TIME" value="18" enum="RenderingInfo">
 			GPU time between the first and the last captured timestamp of the frame, in microseconds. [code]0[/code] if none was captured. See [method get_frame_profile].
