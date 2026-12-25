@@ -1344,10 +1344,12 @@ private:
 		HashSet<RID> acceleration_structure_dependencies;
 		bool invalidated = true;
 
-		// Scratch buffer used during build, owned by the AS.
-		RDD::BufferID scratch_buffer;
-
 		// --- Bottom Level ---
+		BitField<AccelerationStructureFlagBits> flags = {};
+		uint64_t batch_serial = 0; // Last batch the BLAS was requested in, to find duplicates.
+		uint64_t build_serial = 0; // Batch that last built or updated the BLAS.
+		uint64_t compacted_size = 0; // 0 until the GPU has reported it.
+		bool compacted = false;
 		Vector<RDG::ResourceTracker *> draw_trackers;
 		HashSet<RID> untracked_buffers;
 
@@ -1364,7 +1366,26 @@ private:
 		LocalVector<InstanceBuffer> instance_buffers;
 	};
 
-	Error _acceleration_structure_scratch_buffer_create(AccelerationStructure *p_acceleration_structure);
+	// Shared by all builds, which the draw graph keeps from overlapping.
+	struct AccelerationStructureScratch {
+		RDD::BufferID buffer;
+		uint64_t size = 0;
+		RDG::ResourceTracker *draw_tracker = nullptr;
+	};
+
+	struct CompactedSizeQueries {
+		RDD::QueryPoolID pool;
+		LocalVector<RID> blases;
+		uint64_t build_serial = 0;
+	};
+
+	AccelerationStructureScratch acceleration_structure_scratch;
+	uint64_t blas_build_serial = 0;
+
+	Error _acceleration_structure_scratch_reserve(uint64_t p_size);
+	void _acceleration_structure_scratch_free();
+	AccelerationStructure *_tlas_begin_build(RID p_tlas, uint32_t p_instance_count, LocalVector<RDG::ResourceTracker *> &r_blas_trackers);
+	AccelerationStructure *_tlas_add_blas(AccelerationStructure *p_tlas, RID p_tlas_id, RID p_blas, LocalVector<RDG::ResourceTracker *> &r_blas_trackers);
 	void _blas_remove_tlas_dependencies(AccelerationStructure *p_blas, RID p_blas_id);
 	void _tlas_remove_blas_dependencies(AccelerationStructure *p_tlas, RID p_tlas_id);
 
@@ -1398,7 +1419,11 @@ public:
 	};
 
 	Error blas_build(RID p_blas);
+	Error blas_build_batch(Span<RID> p_builds, Span<RID> p_updates);
+	Vector<RID> blas_compact(Span<RID> p_blases);
+	uint64_t blas_get_device_address(RID p_blas);
 	Error tlas_build(RID p_tlas, Span<AccelerationStructureInstance> p_instances);
+	Error tlas_build_from_buffer(RID p_tlas, RID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, Span<RID> p_blases);
 
 private:
 	/**********************************/
@@ -1810,6 +1835,7 @@ private:
 		List<RenderPipeline> render_pipelines_to_dispose_of;
 		List<ComputePipeline> compute_pipelines_to_dispose_of;
 		List<AccelerationStructure> acceleration_structures_to_dispose_of;
+		LocalVector<CompactedSizeQueries> compacted_size_queries;
 		List<RaytracingPipeline> raytracing_pipelines_to_dispose_of;
 
 		// Pending asynchronous data transfer for buffers.
@@ -2032,7 +2058,10 @@ private:
 	Error _buffer_update_bind(RID p_buffer, uint32_t p_offset, uint32_t p_size, const Vector<uint8_t> &p_data);
 
 	RID _blas_create(const TypedArray<RDAccelerationStructureGeometry> &p_geometries, BitField<AccelerationStructureFlagBits> p_flags);
+	Error _blas_build_batch(const TypedArray<RID> &p_builds, const TypedArray<RID> &p_updates);
+	TypedArray<RID> _blas_compact(const TypedArray<RID> &p_blases);
 	Error _tlas_build(RID p_tlas, const TypedArray<RDAccelerationStructureInstance> &p_instances);
+	Error _tlas_build_from_buffer(RID p_tlas, RID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, const TypedArray<RID> &p_blases);
 
 	Error _hit_sbt_range_update(RID p_hit_sbt, HitShaderBindingTableRange p_range, uint32_t p_offset, const Vector<int32_t> &p_hit_group_indices);
 

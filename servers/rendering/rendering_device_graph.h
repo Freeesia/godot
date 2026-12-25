@@ -104,6 +104,7 @@ public:
 		enum Type {
 			TYPE_NONE,
 			TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD,
+			TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_COMPACT,
 			TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD,
 			TYPE_BUFFER_CLEAR,
 			TYPE_BUFFER_COPY,
@@ -272,6 +273,13 @@ public:
 		ATTACHMENT_OPERATION_IGNORE,
 	};
 
+	struct BottomLevelAccelerationStructureBuild {
+		RDD::AccelerationStructureID acceleration_structure;
+		uint64_t scratch_offset = 0;
+		bool update = false;
+		bool barrier_before = false; // The scratch memory is reused from an earlier build in the batch.
+	};
+
 private:
 	struct InstructionList {
 		LocalVector<uint8_t> data;
@@ -349,8 +357,31 @@ private:
 	};
 
 	struct RecordedBottomLevelAccelerationStructureBuildCommand : RecordedCommand {
-		RDD::AccelerationStructureID acceleration_structure;
 		RDD::BufferID scratch_buffer;
+		RDD::QueryPoolID compacted_size_query_pool;
+		uint32_t build_count = 0;
+		uint32_t compacted_size_query_count = 0;
+
+		_FORCE_INLINE_ BottomLevelAccelerationStructureBuild *builds() {
+			return reinterpret_cast<BottomLevelAccelerationStructureBuild *>(&this[1]);
+		}
+
+		_FORCE_INLINE_ const BottomLevelAccelerationStructureBuild *builds() const {
+			return reinterpret_cast<const BottomLevelAccelerationStructureBuild *>(&this[1]);
+		}
+
+		_FORCE_INLINE_ RDD::AccelerationStructureID *compacted_size_queries() {
+			return reinterpret_cast<RDD::AccelerationStructureID *>(&builds()[build_count]);
+		}
+
+		_FORCE_INLINE_ const RDD::AccelerationStructureID *compacted_size_queries() const {
+			return reinterpret_cast<const RDD::AccelerationStructureID *>(&builds()[build_count]);
+		}
+	};
+
+	struct RecordedBottomLevelAccelerationStructureCompactCommand : RecordedCommand {
+		RDD::AccelerationStructureID source;
+		RDD::AccelerationStructureID destination;
 	};
 
 	struct RecordedTopLevelAccelerationStructureBuildCommand : RecordedCommand {
@@ -878,6 +909,7 @@ private:
 	void _add_acceleration_structure_barrier_to_command(RDD::AccelerationStructureID p_acceleration_structure_id, BitField<RDD::BarrierAccessBits> p_src_access, BitField<RDD::BarrierAccessBits> p_dst_access, LocalVector<RDD::AccelerationStructureBarrier> &r_barrier_vector, int32_t &r_barrier_index, int32_t &r_barrier_count);
 	void _run_compute_list_command(RDD::CommandBufferID p_command_buffer, const uint8_t *p_instruction_data, uint32_t p_instruction_data_size);
 	void _get_draw_list_render_pass_and_framebuffer(const RecordedDrawListCommand *p_draw_list_command, RDD::RenderPassID &r_render_pass, RDD::FramebufferID &r_framebuffer);
+	void _run_blas_build_batch_command(RDD::CommandBufferID p_command_buffer, const RecordedBottomLevelAccelerationStructureBuildCommand *p_command);
 	void _run_raytracing_list_command(RDD::CommandBufferID p_command_buffer, const uint8_t *p_instruction_data, uint32_t p_instruction_data_size);
 	void _run_draw_list_command(RDD::CommandBufferID p_command_buffer, const uint8_t *p_instruction_data, uint32_t p_instruction_data_size);
 	void _add_draw_list_begin(FramebufferCache *p_framebuffer_cache, RDD::RenderPassID p_render_pass, RDD::FramebufferID p_framebuffer, Rect2i p_region, VectorView<AttachmentOperation> p_attachment_operations, VectorView<RDD::RenderPassClearValue> p_attachment_clear_values, BitField<RDD::PipelineStageBits> p_stages, uint32_t p_breadcrumb, bool p_split_cmd_buffer);
@@ -898,8 +930,9 @@ public:
 	void initialize(RDD *p_driver, RenderPassCreationFunction p_render_pass_creation_function, uint32_t p_frame_count, RDD::CommandQueueFamilyID p_secondary_command_queue_family, uint32_t p_secondary_command_buffers_per_frame);
 	void finalize();
 	void begin();
-	void add_blas_build(RDD::AccelerationStructureID p_blas, RDD::BufferID p_scratch_buffer, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers);
-	void add_tlas_build(RDD::AccelerationStructureID p_tlas, RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers);
+	void add_blas_build_batch(VectorView<BottomLevelAccelerationStructureBuild> p_builds, RDD::BufferID p_scratch_buffer, ResourceTracker *p_scratch_tracker, RDD::QueryPoolID p_compacted_size_query_pool, VectorView<RDD::AccelerationStructureID> p_compacted_size_queries, VectorView<ResourceTracker *> p_dst_trackers, VectorView<ResourceTracker *> p_src_trackers);
+	void add_blas_compact(RDD::AccelerationStructureID p_src, ResourceTracker *p_src_tracker, RDD::AccelerationStructureID p_dst, ResourceTracker *p_dst_tracker);
+	void add_tlas_build(RDD::AccelerationStructureID p_tlas, RDD::BufferID p_scratch_buffer, ResourceTracker *p_scratch_tracker, RDD::BufferID p_instance_buffer, ResourceTracker *p_instance_tracker, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers);
 	void add_buffer_clear(RDD::BufferID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_offset, uint32_t p_size);
 	void add_buffer_copy(RDD::BufferID p_src, ResourceTracker *p_src_tracker, RDD::BufferID p_dst, ResourceTracker *p_dst_tracker, RDD::BufferCopyRegion p_region);
 	void add_buffer_get_data(RDD::BufferID p_src, ResourceTracker *p_src_tracker, RDD::BufferID p_dst, RDD::BufferCopyRegion p_region);
