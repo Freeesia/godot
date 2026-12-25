@@ -48,6 +48,7 @@
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <link.h>
+#include <ucontext.h>
 
 #include <csignal>
 #include <cstdio>
@@ -211,21 +212,14 @@ static String find_debugsymbols(const String &p_exec_path) {
 	return p_exec_path;
 }
 
-static void handle_crash(int sig) {
-	signal(SIGSEGV, SIG_DFL);
-	signal(SIGFPE, SIG_DFL);
-	signal(SIGILL, SIG_DFL);
+static int crash_signal;
+static void *crash_bt_buffer[256];
+static size_t crash_bt_size;
 
-	if (OS::get_singleton() == nullptr) {
-		abort();
-	}
-
-	if (OS::get_singleton()->is_crash_handler_silent()) {
-		std::_Exit(0);
-	}
-
-	void *bt_buffer[256];
-	size_t size = backtrace(bt_buffer, 256);
+static void dump_crash() {
+	const int sig = crash_signal;
+	void **bt_buffer = crash_bt_buffer;
+	const size_t size = crash_bt_size;
 	String exec_path = find_debugsymbols(OS::get_singleton()->get_executable_path());
 
 	String msg;
@@ -240,7 +234,7 @@ static void handle_crash(int sig) {
 
 	// Dump the backtrace to stderr with a message to the user
 	print_error("\n================================================================");
-	print_error(vformat("%s: Program crashed with signal %d", __FUNCTION__, sig));
+	print_error(vformat("handle_crash: Program crashed with signal %d", sig));
 
 	// Print the engine version just before, so that people are reminded to include the version in backtrace reports.
 	if (String(GODOT_VERSION_HASH).is_empty()) {
@@ -370,6 +364,40 @@ static void handle_crash(int sig) {
 			print_error(vformat("-- END OF %s BACKTRACE --", backtrace->get_language_name().to_upper()));
 			print_error("================================================================");
 		}
+	}
+}
+
+static void handle_crash(int sig) {
+	signal(SIGSEGV, SIG_DFL);
+	signal(SIGFPE, SIG_DFL);
+	signal(SIGILL, SIG_DFL);
+
+	if (OS::get_singleton() == nullptr) {
+		abort();
+	}
+
+	if (OS::get_singleton()->is_crash_handler_silent()) {
+		std::_Exit(0);
+	}
+
+	crash_signal = sig;
+	crash_bt_size = backtrace(crash_bt_buffer, 256);
+
+	stack_t current_stack;
+	sigaltstack(nullptr, &current_stack);
+	if (current_stack.ss_flags & SS_ONSTACK) {
+		// .NET runs SIGSEGV handlers on a small alternate stack, which dump_crash() would overflow.
+		alignas(16) static uint8_t dump_stack[1024 * 1024];
+		static ucontext_t dump_context;
+		static ucontext_t handler_context;
+		getcontext(&dump_context);
+		dump_context.uc_stack.ss_sp = dump_stack;
+		dump_context.uc_stack.ss_size = sizeof(dump_stack);
+		dump_context.uc_link = &handler_context;
+		makecontext(&dump_context, dump_crash, 0);
+		swapcontext(&handler_context, &dump_context);
+	} else {
+		dump_crash();
 	}
 
 	// Abort to pass the error to the OS
