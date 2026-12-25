@@ -242,6 +242,10 @@ public:
 
 	virtual void mesh_set_shadow_mesh(RID p_mesh, RID p_shadow_mesh) = 0;
 
+	virtual RID blend_shape_table_create() = 0;
+	virtual void blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) = 0;
+	virtual void mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) = 0;
+
 	virtual void mesh_surface_remove(RID p_mesh, int p_surface) = 0;
 	virtual void mesh_clear(RID p_mesh) = 0;
 

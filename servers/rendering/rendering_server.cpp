@@ -2397,6 +2397,10 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("mesh_set_shadow_mesh", "mesh", "shadow_mesh"), &RenderingServer::mesh_set_shadow_mesh);
 
+	ClassDB::bind_method(D_METHOD("blend_shape_table_create"), &RenderingServer::blend_shape_table_create);
+	ClassDB::bind_method(D_METHOD("blend_shape_table_set_data", "table", "shape_count", "vertex_offsets", "shape_indices", "position_deltas", "normal_deltas", "tangent_deltas"), &RenderingServer::blend_shape_table_set_data);
+	ClassDB::bind_method(D_METHOD("mesh_surface_set_blend_shape_table", "mesh", "surface", "table"), &RenderingServer::mesh_surface_set_blend_shape_table);
+
 	BIND_ENUM_CONSTANT(RSE::ARRAY_VERTEX);
 	BIND_ENUM_CONSTANT(RSE::ARRAY_NORMAL);
 	BIND_ENUM_CONSTANT(RSE::ARRAY_TANGENT);

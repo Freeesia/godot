@@ -165,6 +165,7 @@ MeshStorage::MeshStorage() {
 		Vector<String> skeleton_modes;
 		skeleton_modes.push_back("\n#define MODE_2D\n");
 		skeleton_modes.push_back("");
+		skeleton_modes.push_back("\n#define USE_BLEND_SHAPE_TABLE\n");
 
 		skeleton_shader.shader.initialize(skeleton_modes);
 		skeleton_shader.version = skeleton_shader.shader.version_create();
@@ -212,6 +213,9 @@ bool MeshStorage::free(RID p_rid) {
 		return true;
 	} else if (owns_skeleton(p_rid)) {
 		skeleton_free(p_rid);
+		return true;
+	} else if (owns_blend_shape_table(p_rid)) {
+		blend_shape_table_free(p_rid);
 		return true;
 	}
 
@@ -1004,7 +1008,18 @@ bool MeshStorage::mesh_needs_instance(RID p_mesh, bool p_has_skeleton) {
 	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 	ERR_FAIL_NULL_V(mesh, false);
 
-	return mesh->blend_shape_count > 0 || (mesh->has_bone_weights && p_has_skeleton);
+	return _mesh_get_blend_weight_count(mesh) > 0 || (mesh->has_bone_weights && p_has_skeleton);
+}
+
+uint32_t MeshStorage::_mesh_get_blend_weight_count(const Mesh *p_mesh) const {
+	uint32_t table_shape_count = 0;
+	for (uint32_t i = 0; i < p_mesh->surface_count; i++) {
+		const BlendShapeTable *table = blend_shape_table_owner.get_or_null(p_mesh->surfaces[i]->blend_shape_table);
+		if (table) {
+			table_shape_count = MAX(table_shape_count, table->shape_count);
+		}
+	}
+	return p_mesh->blend_shape_count + table_shape_count;
 }
 
 Dependency *MeshStorage::mesh_get_dependency(RID p_mesh) const {
@@ -1012,6 +1027,108 @@ Dependency *MeshStorage::mesh_get_dependency(RID p_mesh) const {
 	ERR_FAIL_NULL_V(mesh, nullptr);
 
 	return &mesh->dependency;
+}
+
+/* BLEND SHAPE TABLE */
+
+RID MeshStorage::blend_shape_table_allocate() {
+	return blend_shape_table_owner.allocate_rid();
+}
+
+void MeshStorage::blend_shape_table_initialize(RID p_rid) {
+	blend_shape_table_owner.initialize_rid(p_rid, BlendShapeTable());
+}
+
+void MeshStorage::blend_shape_table_free(RID p_rid) {
+	BlendShapeTable *table = blend_shape_table_owner.get_or_null(p_rid);
+	if (table->buffer.is_valid()) {
+		RD::get_singleton()->free_rid(table->buffer); // Frees the uniform set too.
+	}
+	blend_shape_table_owner.free(p_rid);
+}
+
+void MeshStorage::blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) {
+	BlendShapeTable *table = blend_shape_table_owner.get_or_null(p_table);
+	ERR_FAIL_NULL(table);
+	ERR_FAIL_COND_MSG(table->buffer.is_valid(), "The blend shape table already has data.");
+	ERR_FAIL_COND(p_shape_count < 1 || p_shape_count > 65536);
+	ERR_FAIL_COND(p_vertex_offsets.size() < 2);
+
+	const int64_t entry_count = p_shape_indices.size();
+	ERR_FAIL_COND(p_position_deltas.size() != entry_count || p_normal_deltas.size() != entry_count || p_tangent_deltas.size() != entry_count);
+	ERR_FAIL_COND(p_vertex_offsets[0] != 0 || p_vertex_offsets[p_vertex_offsets.size() - 1] != entry_count);
+	for (int64_t i = 1; i < p_vertex_offsets.size(); i++) {
+		ERR_FAIL_COND_MSG(p_vertex_offsets[i] < p_vertex_offsets[i - 1], "Vertex offsets must be in ascending order.");
+	}
+
+	float position_scale = 0.0;
+	for (int64_t i = 0; i < entry_count; i++) {
+		ERR_FAIL_INDEX(p_shape_indices[i], p_shape_count);
+		const Vector3 position = p_position_deltas[i].abs();
+		position_scale = MAX(position_scale, (float)position[position.max_axis_index()]);
+	}
+	const float position_multiplier = position_scale > 0.0 ? 1.0 / position_scale : 0.0;
+
+	Vector<uint32_t> data;
+	data.resize(1 + p_vertex_offsets.size() + entry_count * 5);
+	uint32_t *w = data.ptrw();
+	memcpy(w++, &position_scale, sizeof(float));
+	memcpy(w, p_vertex_offsets.ptr(), p_vertex_offsets.size() * sizeof(uint32_t));
+	w += p_vertex_offsets.size();
+
+	const auto snorm = [](real_t p_value) -> uint32_t {
+		return (uint16_t)(int16_t)Math::round(CLAMP(p_value, (real_t)-1.0, (real_t)1.0) * 32767);
+	};
+	for (int64_t i = 0; i < entry_count; i++) {
+		const Vector3 position = p_position_deltas[i] * position_multiplier;
+		const Vector3 normal = p_normal_deltas[i] * 0.5;
+		const Vector3 tangent = p_tangent_deltas[i] * 0.5;
+		*w++ = snorm(position.x) | snorm(position.y) << 16;
+		*w++ = snorm(position.z) | (uint32_t)p_shape_indices[i] << 16;
+		*w++ = snorm(normal.x) | snorm(normal.y) << 16;
+		*w++ = snorm(normal.z) | snorm(tangent.x) << 16;
+		*w++ = snorm(tangent.y) | snorm(tangent.z) << 16;
+	}
+
+	table->shape_count = p_shape_count;
+	table->vertex_count = p_vertex_offsets.size() - 1;
+	table->buffer = RD::get_singleton()->storage_buffer_create(data.size() * sizeof(uint32_t), data.span().reinterpret<uint8_t>());
+
+	Vector<RD::Uniform> uniforms;
+	{
+		RD::Uniform u;
+		u.binding = 0;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(table->buffer);
+		uniforms.push_back(u);
+	}
+	table->uniform_set = RD::get_singleton()->uniform_set_create(uniforms, skeleton_shader.version_shader[SkeletonShader::SHADER_MODE_3D_BLEND_SHAPE_TABLE], SkeletonShader::UNIFORM_SET_BLEND_SHAPE_TABLE);
+}
+
+void MeshStorage::mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) {
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	ERR_FAIL_NULL(mesh);
+	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_surface, mesh->surface_count);
+	Mesh::Surface *surface = mesh->surfaces[p_surface];
+
+	if (p_table.is_valid()) {
+		const BlendShapeTable *table = blend_shape_table_owner.get_or_null(p_table);
+		ERR_FAIL_NULL(table);
+		ERR_FAIL_COND_MSG(table->uniform_set.is_null(), "The blend shape table has no data.");
+		ERR_FAIL_COND_MSG(table->vertex_count != surface->vertex_count, "The blend shape table and the surface must have the same vertex count.");
+		ERR_FAIL_COND_MSG(surface->uniform_set.is_null() || (surface->format & RSE::ARRAY_FLAG_USE_2D_VERTICES), "Blend shape tables need a 3D surface with bones or blend shapes.");
+	}
+	surface->blend_shape_table = p_table;
+
+	// The number of weights may have changed.
+	for (MeshInstance *mi : mesh->instances) {
+		_mesh_instance_clear(mi);
+		for (uint32_t i = 0; i < mesh->surface_count; i++) {
+			_mesh_instance_add_surface(mi, mesh, i);
+		}
+	}
+
+	mesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MESH);
 }
 
 /* MESH INSTANCE */
@@ -1072,8 +1189,9 @@ void MeshStorage::_mesh_instance_clear(MeshInstance *mi) {
 }
 
 void MeshStorage::_mesh_instance_add_surface(MeshInstance *mi, Mesh *mesh, uint32_t p_surface) {
-	if (mesh->blend_shape_count > 0 && mi->blend_weights_buffer.is_null()) {
-		mi->blend_weights.resize(mesh->blend_shape_count);
+	const uint32_t blend_weight_count = _mesh_get_blend_weight_count(mesh);
+	if (blend_weight_count > 0 && mi->blend_weights_buffer.is_null()) {
+		mi->blend_weights.resize(blend_weight_count);
 		for (float &weight : mi->blend_weights) {
 			weight = 0;
 		}
@@ -1230,7 +1348,14 @@ void MeshStorage::update_mesh_instances() {
 
 			bool array_is_2d = mi->mesh->surfaces[i]->format & RSE::ARRAY_FLAG_USE_2D_VERTICES;
 
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, skeleton_shader.pipeline[array_is_2d ? SkeletonShader::SHADER_MODE_2D : SkeletonShader::SHADER_MODE_3D]);
+			const BlendShapeTable *blend_shape_table = blend_shape_table_owner.get_or_null(mi->mesh->surfaces[i]->blend_shape_table);
+
+			if (blend_shape_table) {
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, skeleton_shader.pipeline[SkeletonShader::SHADER_MODE_3D_BLEND_SHAPE_TABLE]);
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, blend_shape_table->uniform_set, SkeletonShader::UNIFORM_SET_BLEND_SHAPE_TABLE);
+			} else {
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, skeleton_shader.pipeline[array_is_2d ? SkeletonShader::SHADER_MODE_2D : SkeletonShader::SHADER_MODE_3D]);
+			}
 
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, mi_surface_uniform_set, SkeletonShader::UNIFORM_SET_INSTANCE);
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, mi->mesh->surfaces[i]->uniform_set, SkeletonShader::UNIFORM_SET_SURFACE);

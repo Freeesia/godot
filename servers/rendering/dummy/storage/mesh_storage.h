@@ -170,6 +170,15 @@ public:
 	virtual void mesh_clear(RID p_mesh) override;
 	virtual void mesh_debug_usage(List<RenderingServerTypes::MeshInfo> *r_info) override {}
 
+	/* BLEND SHAPE TABLE */
+
+	virtual RID blend_shape_table_allocate() override { return RID(); }
+	virtual void blend_shape_table_initialize(RID p_rid) override {}
+	virtual void blend_shape_table_free(RID p_rid) override {}
+
+	virtual void blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) override {}
+	virtual void mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) override {}
+
 	/* MESH INSTANCE */
 
 	virtual RID mesh_instance_create(RID p_base) override { return RID(); }

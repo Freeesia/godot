@@ -342,6 +342,15 @@ public:
 	virtual void mesh_surface_remove(RID p_mesh, int p_surface) override;
 	virtual void mesh_debug_usage(List<RenderingServerTypes::MeshInfo> *r_info) override {}
 
+	/* BLEND SHAPE TABLE API */
+
+	virtual RID blend_shape_table_allocate() override { return RID(); }
+	virtual void blend_shape_table_initialize(RID p_rid) override {}
+	virtual void blend_shape_table_free(RID p_rid) override {}
+
+	virtual void blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) override { ERR_FAIL_MSG("Blend shape tables are not supported in the Compatibility renderer."); }
+	virtual void mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) override { ERR_FAIL_MSG("Blend shape tables are not supported in the Compatibility renderer."); }
+
 	_FORCE_INLINE_ const RID *mesh_get_surface_count_and_materials(RID p_mesh, uint32_t &r_surface_count) {
 		Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(mesh, nullptr);

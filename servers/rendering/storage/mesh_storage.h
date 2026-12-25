@@ -90,6 +90,15 @@ public:
 
 	virtual bool mesh_needs_instance(RID p_mesh, bool p_has_skeleton) = 0;
 
+	/* BLEND SHAPE TABLE */
+
+	virtual RID blend_shape_table_allocate() = 0;
+	virtual void blend_shape_table_initialize(RID p_rid) = 0;
+	virtual void blend_shape_table_free(RID p_rid) = 0;
+
+	virtual void blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) = 0;
+	virtual void mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) = 0;
+
 	/* MESH INSTANCE */
 
 	virtual RID mesh_instance_create(RID p_base) = 0;

@@ -36,6 +36,29 @@
 				Bakes the material data of the Mesh passed in the [param base] parameter with optional [param material_overrides] to a set of [Image]s of size [param image_size]. Returns an array of [Image]s containing material properties as specified in [enum BakeChannels].
 			</description>
 		</method>
+		<method name="blend_shape_table_create">
+			<return type="RID" />
+			<description>
+				Creates a blend shape table and adds it to the RenderingServer. It can be accessed with the RID that is returned. A blend shape table stores blend shapes as differences for the moved vertices only, and can be shared by any number of meshes with the same vertex order. See [method blend_shape_table_set_data] and [method mesh_surface_set_blend_shape_table].
+				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
+				[b]Note:[/b] Blend shape tables are only supported in the Forward+ and Mobile renderers. In the Compatibility renderer, this method returns an invalid RID.
+			</description>
+		</method>
+		<method name="blend_shape_table_set_data">
+			<return type="void" />
+			<param index="0" name="table" type="RID" />
+			<param index="1" name="shape_count" type="int" />
+			<param index="2" name="vertex_offsets" type="PackedInt32Array" />
+			<param index="3" name="shape_indices" type="PackedInt32Array" />
+			<param index="4" name="position_deltas" type="PackedVector3Array" />
+			<param index="5" name="normal_deltas" type="PackedVector3Array" />
+			<param index="6" name="tangent_deltas" type="PackedVector3Array" />
+			<description>
+				Sets the contents of a blend shape table. This can only be done once per table.
+				The entries of vertex [code]i[/code] are those from [code]vertex_offsets[i][/code] up to, but not including, [code]vertex_offsets[i + 1][/code], so [param vertex_offsets] has one more element than the number of vertices. Each entry has a shape index in [param shape_indices], and the difference between the blend shape and the base mesh in [param position_deltas], [param normal_deltas] and [param tangent_deltas]. The differences of normals and tangents are those between the unit vectors, and must not be normalized.
+				Positions are stored with 16 bits per axis, relative to the largest position difference in the table.
+			</description>
+		</method>
 		<method name="call_on_render_thread">
 			<return type="void" />
 			<param index="0" name="callable" type="Callable" />
@@ -2701,6 +2724,17 @@
 			<param index="1" name="surface" type="int" />
 			<description>
 				Removes the surface at the given index from the Mesh, shifting surfaces with higher index down by one.
+			</description>
+		</method>
+		<method name="mesh_surface_set_blend_shape_table">
+			<return type="void" />
+			<param index="0" name="mesh" type="RID" />
+			<param index="1" name="surface" type="int" />
+			<param index="2" name="table" type="RID" />
+			<description>
+				Assigns a blend shape table to a mesh's surface, or removes it if [param table] is an empty [RID]. The surface must be 3D, have bones or blend shapes, and have as many vertices as the table.
+				The shapes of the table are applied after the mesh's own blend shapes and before the skeleton. Their weights are set for each instance with [method instance_set_blend_shape_weight], where the first shape of the table comes after the mesh's own blend shapes. All weights of the existing instances of the mesh are reset to [code]0.0[/code].
+				[b]Note:[/b] The table does not change the mesh's AABB.
 			</description>
 		</method>
 		<method name="mesh_surface_set_material">
