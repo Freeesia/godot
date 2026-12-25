@@ -420,6 +420,10 @@ public:
 
 	FUNC2(mesh_set_shadow_mesh, RID, RID)
 
+	FUNCRIDSPLIT(blend_shape_table)
+	FUNC7(blend_shape_table_set_data, RID, int, const Vector<int> &, const Vector<int> &, const Vector<Vector3> &, const Vector<Vector3> &, const Vector<Vector3> &)
+	FUNC3(mesh_surface_set_blend_shape_table, RID, int, RID)
+
 	FUNC2(mesh_surface_remove, RID, int)
 	FUNC1(mesh_clear, RID)
 

@@ -139,6 +139,8 @@ private:
 			RID blend_shape_buffer;
 			uint32_t blend_shape_buffer_size = 0;
 
+			RID blend_shape_table;
+
 			RID material;
 
 			uint32_t render_index = 0;
@@ -179,6 +181,19 @@ private:
 	};
 
 	mutable RID_Owner<Mesh, true> mesh_owner;
+
+	uint32_t _mesh_get_blend_weight_count(const Mesh *p_mesh) const;
+
+	/* Blend shape table */
+
+	struct BlendShapeTable {
+		uint32_t shape_count = 0;
+		uint32_t vertex_count = 0;
+		RID buffer;
+		RID uniform_set;
+	};
+
+	mutable RID_Owner<BlendShapeTable, true> blend_shape_table_owner;
 
 	/* Mesh Instance API */
 
@@ -310,10 +325,12 @@ private:
 			UNIFORM_SET_INSTANCE = 0,
 			UNIFORM_SET_SURFACE = 1,
 			UNIFORM_SET_SKELETON = 2,
+			UNIFORM_SET_BLEND_SHAPE_TABLE = 3,
 		};
 		enum {
 			SHADER_MODE_2D,
 			SHADER_MODE_3D,
+			SHADER_MODE_3D_BLEND_SHAPE_TABLE,
 			SHADER_MODE_MAX
 		};
 
@@ -643,6 +660,17 @@ public:
 	}
 
 	Dependency *mesh_get_dependency(RID p_mesh) const;
+
+	/* BLEND SHAPE TABLE API */
+
+	bool owns_blend_shape_table(RID p_rid) const { return blend_shape_table_owner.owns(p_rid); }
+
+	virtual RID blend_shape_table_allocate() override;
+	virtual void blend_shape_table_initialize(RID p_rid) override;
+	virtual void blend_shape_table_free(RID p_rid) override;
+
+	virtual void blend_shape_table_set_data(RID p_table, int p_shape_count, const Vector<int> &p_vertex_offsets, const Vector<int> &p_shape_indices, const Vector<Vector3> &p_position_deltas, const Vector<Vector3> &p_normal_deltas, const Vector<Vector3> &p_tangent_deltas) override;
+	virtual void mesh_surface_set_blend_shape_table(RID p_mesh, int p_surface, RID p_table) override;
 
 	/* MESH INSTANCE API */
 
