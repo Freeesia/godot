@@ -11,3 +11,4 @@
 |---|---|---|---|---|---|
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
+| shader-placeholder-leak | まだ使わない組のシェーダーに仮の RID を作るとき、無効な変種を飛ばす（後で組を有効にしてキャッシュから読むと、解放されずに失われ、終了のときに漏れの警告が出ていた） | Freeesia/Fyvem#481 | 自作 | `servers/rendering/renderer_rd/shader_rd.cpp` | 有効 |
