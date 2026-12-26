@@ -1161,7 +1161,7 @@ void MeshStorage::mesh_instance_check_for_update(RID p_mesh_instance) {
 
 	if (!needs_update && mi->skeleton.is_valid()) {
 		Skeleton *sk = skeleton_owner.get_or_null(mi->skeleton);
-		if (sk && sk->version != mi->skeleton_version) {
+		if (sk && (sk->dirty || sk->version != mi->skeleton_version)) {
 			needs_update = true;
 		}
 	}
@@ -1169,6 +1169,15 @@ void MeshStorage::mesh_instance_check_for_update(RID p_mesh_instance) {
 	if (needs_update) {
 		dirty_mesh_instance_arrays.add(&mi->array_update_list);
 	}
+}
+
+RID MeshStorage::mesh_instance_surface_get_vertex_buffer_rd_rid(RID p_mesh_instance, int p_surface) const {
+	const MeshInstance *mi = mesh_instance_owner.get_or_null(p_mesh_instance);
+	ERR_FAIL_NULL_V(mi, RID());
+	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_surface, mi->surfaces.size(), RID());
+	const MeshInstance::Surface &surface = mi->surfaces[p_surface];
+	// Not written until the first update.
+	return surface.last_change ? surface.vertex_buffer[surface.current_buffer] : RID();
 }
 
 void MeshStorage::mesh_instance_set_canvas_item_transform(RID p_mesh_instance, const Transform2D &p_transform) {
