@@ -1992,7 +1992,7 @@ void SSEffects::sub_surface_scattering_deferred(Ref<RenderSceneBuffersRD> p_rend
 	push_constant.scale = sss_scale;
 	push_constant.depth_scale = sss_depth_scale;
 
-	const int mode = SUBSURFACE_SCATTERING_MODE_DEFERRED_LOW_QUALITY + sss_quality - 1;
+	const int mode = int(SUBSURFACE_SCATTERING_MODE_DEFERRED_LOW_QUALITY) + int(sss_quality) - 1;
 	RID shader = sss.shader.version_get_shader(sss.shader_version, mode);
 	RID sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 
