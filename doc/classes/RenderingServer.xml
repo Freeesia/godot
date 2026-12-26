@@ -6007,7 +6007,7 @@
 			Represents the size of the [enum EnvironmentSDFGIFramesToUpdateLight] enum.
 		</constant>
 		<constant name="SUB_SURFACE_SCATTERING_QUALITY_DISABLED" value="0" enum="SubSurfaceScatteringQuality">
-			Disables subsurface scattering entirely, even on materials that have [member BaseMaterial3D.subsurf_scatter_enabled] set to [code]true[/code]. This has the lowest GPU requirements.
+			Disables subsurface scattering entirely, even on materials that have [member BaseMaterial3D.subsurf_scatter_enabled] set to [code]true[/code]. Materials that have [member BaseMaterial3D.subsurf_scatter_skin_mode] set to [code]true[/code] approximate the effect while computing direct light instead. This has the lowest GPU requirements.
 		</constant>
 		<constant name="SUB_SURFACE_SCATTERING_QUALITY_LOW" value="1" enum="SubSurfaceScatteringQuality">
 			Low subsurface scattering quality.

@@ -66,6 +66,14 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_specular()
 	}
 }
 
+void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_specular_deferred() {
+	ERR_FAIL_NULL(render_buffers);
+
+	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SPECULAR_DEFERRED)) {
+		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SPECULAR_DEFERRED, get_specular_deferred_format(), get_material_usage_bits());
+	}
+}
+
 void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_normal_roughness_texture() {
 	ERR_FAIL_NULL(render_buffers);
 
@@ -202,7 +210,10 @@ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_color_pass_fb(
 	RID color = use_msaa ? render_buffers->get_texture(RB_SCOPE_BUFFERS, RB_TEX_COLOR_MSAA) : render_buffers->get_internal_texture();
 
 	RID specular;
-	if (p_color_pass_flags & COLOR_PASS_FLAG_SEPARATE_SPECULAR) {
+	if ((p_color_pass_flags & COLOR_PASS_FLAG_SEPARATE_SPECULAR) && (p_color_pass_flags & COLOR_PASS_FLAG_DEFERRED_AMBIENT)) {
+		ensure_specular_deferred();
+		specular = render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SPECULAR_DEFERRED);
+	} else if (p_color_pass_flags & COLOR_PASS_FLAG_SEPARATE_SPECULAR) {
 		ensure_specular();
 		specular = render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, use_msaa ? RB_TEX_SPECULAR_MSAA : RB_TEX_SPECULAR);
 	}
@@ -288,6 +299,10 @@ RID RenderForwardClustered::RenderBufferDataForwardClustered::get_velocity_only_
 
 RD::DataFormat RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_format() {
 	return RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+}
+
+RD::DataFormat RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_deferred_format() {
+	return RD::DATA_FORMAT_B10G11R11_UFLOAT_PACK32;
 }
 
 uint32_t RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_usage_bits(bool p_resolve, bool p_msaa, bool p_storage) {
@@ -696,6 +711,8 @@ void RenderForwardClustered::_render_list(RenderingDevice::DrawListID p_draw_lis
 				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_MOTION_VECTORS);
 				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_DEFERRED_AMBIENT);
 				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_DEFERRED_AMBIENT | COLOR_PASS_FLAG_MOTION_VECTORS);
+				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_DEFERRED_AMBIENT | COLOR_PASS_FLAG_SEPARATE_SPECULAR);
+				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_DEFERRED_AMBIENT | COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MOTION_VECTORS);
 				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_SEPARATE_SPECULAR | COLOR_PASS_FLAG_MULTIVIEW | COLOR_PASS_FLAG_MOTION_VECTORS);
 				VALID_FLAG_COMBINATION(COLOR_PASS_FLAG_TRANSPARENT | COLOR_PASS_FLAG_MULTIVIEW | COLOR_PASS_FLAG_MOTION_VECTORS);
 				default: {
@@ -2025,7 +2042,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 
 			color_pass_flags |= COLOR_PASS_FLAG_DEFERRED_AMBIENT;
-			scene_shader.enable_deferred_ambient_shader_group();
+			scene_shader.enable_deferred_ambient_shader_group(false);
 			global_pipeline_data_required.use_deferred_ambient = true;
 		}
 
@@ -2111,9 +2128,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		using_sss = false;
 	}
 
-	if (using_deferred_ambient && (using_sss || ce_needs_separate_specular)) {
-		WARN_PRINT_ONCE("Sub-surface scattering and separate specular are not supported when a compositor effect defers ambient light. Disabling them.");
-		using_sss = false;
+	if (using_deferred_ambient && ce_needs_separate_specular) {
+		WARN_PRINT_ONCE("Separate specular is not supported when a compositor effect defers ambient light. Disabling it.");
 		ce_needs_separate_specular = false;
 	}
 
@@ -2125,7 +2141,12 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	// Ensure this is allocated so we don't get a stutter the first time an object with SSS appears on screen.
 	if (global_surface_data.sss_used && !is_reflection_probe) {
-		rb_data->ensure_specular();
+		if (!using_deferred_ambient) {
+			rb_data->ensure_specular();
+		} else if (ss_effects->sss_get_quality() != RSE::SUB_SURFACE_SCATTERING_QUALITY_DISABLED) {
+			rb_data->ensure_specular_deferred();
+			scene_shader.enable_deferred_ambient_shader_group(true);
+		}
 	}
 
 	if (global_surface_data.normal_texture_used && !is_reflection_probe) {
@@ -2443,6 +2464,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE, p_render_data);
 	}
 
+	if (using_deferred_ambient && using_sss) {
+		RENDER_TIMESTAMP("Sub-Surface Scattering");
+		ss_effects->sub_surface_scattering_deferred(rb, rb->get_internal_texture(), rb_data->get_specular_deferred(), rb->get_depth_texture(), p_render_data->scene_data->cam_projection);
+	}
+
 	if (using_deferred_ambient && using_ssr) {
 		// The color already has the light that reflects in other surfaces, so there is no need to use the last frame.
 		ss_effects->allocate_last_frame_buffer(rb, false, true);
@@ -2512,7 +2538,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, p_render_data);
 	}
 
-	if (using_separate_specular) {
+	if (using_separate_specular && !using_deferred_ambient) {
 		if (using_sss) {
 			RENDER_TIMESTAMP("Sub-Surface Scattering");
 			RD::get_singleton()->draw_command_begin_label("Process Sub-Surface Scattering");
@@ -4767,7 +4793,11 @@ static RD::FramebufferFormatID _get_color_framebuffer_format_for_pipeline(RD::Da
 	attachment.usage_flags = RenderSceneBuffersRD::get_color_usage_bits(false, multisampling, p_can_be_storage);
 	attachments.push_back(attachment);
 
-	if (p_specular) {
+	if (p_specular && p_deferred_ambient) {
+		attachment.format = RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_deferred_format();
+		attachment.usage_flags = RenderForwardClustered::RenderBufferDataForwardClustered::get_material_usage_bits();
+		attachments.push_back(attachment);
+	} else if (p_specular) {
 		attachment.format = RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_format();
 		attachment.usage_flags = RenderForwardClustered::RenderBufferDataForwardClustered::get_specular_usage_bits(false, multisampling, p_can_be_storage);
 		attachments.push_back(attachment);
@@ -4996,14 +5026,20 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
 	}
 
 	if (p_global.use_deferred_ambient && p_surface.uses_opaque) {
-		for (uint32_t motion_vectors = 0; motion_vectors < (p_global.use_motion_vectors ? 2 : 1); motion_vectors++) {
-			pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_COLOR_PASS;
-			pipeline_key.color_pass_flags = SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_DEFERRED_AMBIENT;
-			if (motion_vectors) {
-				pipeline_key.color_pass_flags |= SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
+		const bool use_separate_specular = p_global.use_separate_specular && ss_effects->sss_get_quality() != RSE::SUB_SURFACE_SCATTERING_QUALITY_DISABLED;
+		for (uint32_t separate_specular = 0; separate_specular < (use_separate_specular ? 2 : 1); separate_specular++) {
+			for (uint32_t motion_vectors = 0; motion_vectors < (p_global.use_motion_vectors ? 2 : 1); motion_vectors++) {
+				pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_COLOR_PASS;
+				pipeline_key.color_pass_flags = SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_DEFERRED_AMBIENT;
+				if (separate_specular) {
+					pipeline_key.color_pass_flags |= SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_SEPARATE_SPECULAR;
+				}
+				if (motion_vectors) {
+					pipeline_key.color_pass_flags |= SceneShaderForwardClustered::PIPELINE_COLOR_PASS_FLAG_MOTION_VECTORS;
+				}
+				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TEXTURE_SAMPLES_1, separate_specular, motion_vectors, 1, true);
+				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
 			}
-			pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TEXTURE_SAMPLES_1, false, motion_vectors, 1, true);
-			_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
 		}
 	}
 

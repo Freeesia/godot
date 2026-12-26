@@ -49,6 +49,7 @@ public:
 		SHADER_GROUP_MULTIVIEW,
 		SHADER_GROUP_ADVANCED_MULTIVIEW,
 		SHADER_GROUP_DEFERRED_AMBIENT,
+		SHADER_GROUP_DEFERRED_AMBIENT_SPECULAR,
 	};
 
 	// Not an enum because these values are constants that are processed as numbers
@@ -72,7 +73,7 @@ public:
 		SHADER_COLOR_PASS_FLAG_LIGHTMAP = 1 << 2,
 		SHADER_COLOR_PASS_FLAG_MULTIVIEW = 1 << 3,
 		SHADER_COLOR_PASS_FLAG_MOTION_VECTORS = 1 << 4,
-		SHADER_COLOR_PASS_FLAG_DEFERRED_AMBIENT = 1 << 5, // Only combines with UBERSHADER and MOTION_VECTORS.
+		SHADER_COLOR_PASS_FLAG_DEFERRED_AMBIENT = 1 << 5, // Only combines with UBERSHADER, SEPARATE_SPECULAR and MOTION_VECTORS.
 		SHADER_COLOR_PASS_FLAG_COUNT = 1 << 6
 	};
 
@@ -390,7 +391,7 @@ public:
 	void set_default_specialization(const ShaderSpecialization &p_specialization);
 	void enable_multiview_shader_group();
 	void enable_advanced_shader_group(bool p_needs_multiview = false);
-	void enable_deferred_ambient_shader_group();
+	void enable_deferred_ambient_shader_group(bool p_separate_specular);
 	bool is_multiview_shader_group_enabled() const;
 	bool is_advanced_shader_group_enabled(bool p_multiview) const;
 	uint32_t get_pipeline_compilations(RSE::PipelineSource p_source);
