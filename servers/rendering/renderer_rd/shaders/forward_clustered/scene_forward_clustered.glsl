@@ -1058,6 +1058,7 @@ layout(location = 5) out vec2 ao_specular_output_buffer;
 #endif
 
 #include "../scene_forward_gi_inc.glsl"
+#include "irradiance_probes_inc.glsl"
 #include "../scene_forward_lights_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
@@ -1772,6 +1773,17 @@ void fragment_shader(in SceneData scene_data) {
 			cubemap_ambient *= scene_data.IBL_exposure_normalization;
 			ambient_light = mix(ambient_light, cubemap_ambient * scene_data.ambient_light_color_energy.a, scene_data.ambient_color_sky_mix);
 		}
+	}
+
+	if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_IRRADIANCE_PROBES)) {
+		vec4 probe_ambient = irradiance_probes_sample((inv_view_matrix * vec4(vertex, 1.0)).xyz, mat3(inv_view_matrix) * indirect_normal);
+#ifndef CUSTOM_RADIANCE_USED
+		// The sky reflected in shaded places is hidden as much as the ambient light.
+		const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
+		float visible_sky = min(dot(probe_ambient.rgb, luminance) / max(dot(ambient_light, luminance) * probe_ambient.a, 1e-6), 1.0);
+		indirect_specular_light *= mix(1.0, visible_sky, probe_ambient.a);
+#endif
+		ambient_light = ambient_light * (1.0 - probe_ambient.a) + probe_ambient.rgb;
 	}
 #endif // USE_LIGHTMAP
 #if defined(CUSTOM_IRRADIANCE_USED)

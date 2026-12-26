@@ -480,6 +480,16 @@ voxel_gi_instances;
 
 layout(set = 1, binding = 33) uniform texture3D volumetric_fog_texture;
 
+// See RenderingServer.environment_set_irradiance_probes().
+layout(set = 1, binding = 39) uniform texture2DArray irradiance_probe_irradiance;
+layout(set = 1, binding = 40) uniform texture2DArray irradiance_probe_distance;
+layout(set = 1, binding = 41, std140) uniform IrradianceProbes {
+	vec3 center;
+	float cascade_count;
+	vec4 spacing;
+}
+irradiance_probes;
+
 #ifdef USE_MULTIVIEW
 layout(set = 1, binding = 34) uniform texture2DArray ssil_buffer;
 layout(set = 1, binding = 35) uniform texture2DArray ssr_buffer;

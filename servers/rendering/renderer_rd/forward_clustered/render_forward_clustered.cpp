@@ -3963,6 +3963,16 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		u.append_id(texture);
 		uniforms.push_back(u);
 	}
+	{
+		RendererEnvironmentStorage::IrradianceProbes probes;
+		if (p_render_data && is_environment(p_render_data->environment)) {
+			probes = environment_get_irradiance_probes(p_render_data->environment);
+		}
+		RID black = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK);
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 39, probes.irradiance.is_valid() ? probes.irradiance : black));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 40, probes.distance.is_valid() ? probes.distance : black));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 41, probes.parameters.is_valid() ? probes.parameters : render_buffers_get_default_voxel_gi_buffer()));
+	}
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	{
 		RD::Uniform u;
