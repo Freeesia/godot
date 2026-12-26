@@ -894,6 +894,21 @@ RSE::EnvironmentSDFGIYScale RendererEnvironmentStorage::environment_get_sdfgi_y_
 	return env->sdfgi_y_scale;
 }
 
+// Irradiance probes
+
+void RendererEnvironmentStorage::environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->irradiance_probes = { p_irradiance, p_distance, p_parameters };
+}
+
+const RendererEnvironmentStorage::IrradianceProbes &RendererEnvironmentStorage::environment_get_irradiance_probes(RID p_env) const {
+	static const IrradianceProbes none;
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, none);
+	return env->irradiance_probes;
+}
+
 // Adjustments
 
 void RendererEnvironmentStorage::environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction) {

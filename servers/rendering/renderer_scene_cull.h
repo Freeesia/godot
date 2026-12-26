@@ -1362,6 +1362,8 @@ public:
 	PASS1RC(float, environment_get_sdfgi_bounce_feedback, RID)
 	PASS1RC(bool, environment_get_sdfgi_read_sky_light, RID)
 	PASS1RC(float, environment_get_sdfgi_energy, RID)
+
+	PASS4(environment_set_irradiance_probes, RID, RID, RID, RID)
 	PASS1RC(float, environment_get_sdfgi_normal_bias, RID)
 	PASS1RC(float, environment_get_sdfgi_probe_bias, RID)
 	PASS1RC(RSE::EnvironmentSDFGIYScale, environment_get_sdfgi_y_scale, RID)

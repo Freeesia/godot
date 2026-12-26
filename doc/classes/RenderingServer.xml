@@ -1408,6 +1408,19 @@
 				Configures glow for the specified environment RID. See [code]glow_*[/code] properties in [Environment] for more information.
 			</description>
 		</method>
+		<method name="environment_set_irradiance_probes">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="irradiance" type="RID" />
+			<param index="2" name="distance" type="RID" />
+			<param index="3" name="parameters" type="RID" />
+			<description>
+				Makes materials that calculate ambient light themselves read it from irradiance probes around the camera instead of the sky. Outside the range of the probes, the sky is used as usual. Reflections of the sky are darkened by as much as the probes are darker than the sky. Pass empty [RID]s to stop using the probes; this must be done before the resources are freed. Only supported with the Forward+ rendering method.
+				[param irradiance] and [param distance] are [RenderingDevice] 2D array textures. The probes are placed on multiples of the spacing of their cascade, in a grid of 24×12×24 probes that wraps around. The layer is [code]cascade * 12 + y[/code], and each probe is a tile of 8×8 pixels at [code](x, z) * 8[/code]: a 6×6 octahedral map with a border of one pixel. [code]x[/code], [code]y[/code] and [code]z[/code] are the probe position divided by the spacing, modulo the grid size.
+				The RGB channels of [param irradiance] store the irradiance divided by π. The alpha channel stores which lap of the grid the probe belongs to, and probes with another value are ignored: [code]((lap_x &amp; 15) | (lap_z &amp; 15) &lt;&lt; 4 | (lap_y &amp; 3) &lt;&lt; 8) + 1[/code], where a lap is the probe position divided by the spacing and the grid size, rounded down. The red and green channels of [param distance] store the mean distance and the mean squared distance to the surfaces around the probe.
+				[param parameters] is a uniform buffer with 8 floats: the center of the grids (3 floats), the number of cascades (up to 4), and the spacing of each cascade from the finest to the coarsest.
+			</description>
+		</method>
 		<method name="environment_set_sdfgi">
 			<return type="void" />
 			<param index="0" name="env" type="RID" />
