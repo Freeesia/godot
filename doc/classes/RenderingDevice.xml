@@ -1348,7 +1348,7 @@
 				- the instance ID in the lower 24 bits and the mask in the upper 8 bits ([code]uint[/code])
 				- the hit shader binding table offset in the lower 24 bits and the [enum AccelerationStructureInstanceFlagBits] in the upper 8 bits ([code]uint[/code])
 				- the address returned by [method blas_get_device_address] ([code]uvec2[/code], lower 32 bits first). An instance whose address is [code]0[/code] is ignored.
-				[param blases] must contain every BLAS that the instances refer to.
+				[param blases] must contain every BLAS that the instances refer to. The contents of the buffer aren't checked: any other address, such as in memory that was never written, can make the GPU stop responding.
 				[b]Note:[/b] Freeing, building, updating or compacting any of the provided BLASes after this method invalidates the TLAS and requires it to be rebuilt.
 			</description>
 		</method>
