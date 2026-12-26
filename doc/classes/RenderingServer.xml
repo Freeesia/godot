@@ -1982,6 +1982,17 @@
 				Sets the visibility range values for the given geometry instance. Equivalent to [member GeometryInstance3D.visibility_range_begin] and related properties.
 			</description>
 		</method>
+		<method name="instance_get_surface_vertex_buffer_rd_rid">
+			<return type="RID" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="surface" type="int" />
+			<description>
+				Returns the [RenderingDevice] [RID] of the vertex buffer that holds the given surface of a mesh instance after it was deformed by its skeleton and blend shapes. The buffer starts with the positions, as tightly packed 32-bit floats in the local space of the instance: 2 per vertex if the surface was created with [constant ARRAY_FLAG_USE_2D_VERTICES], 3 otherwise. The buffer can be used as a storage buffer in a compute shader or as the source of [method RenderingDevice.buffer_copy].
+				The buffer holds the pose of the last frame that updated it. Calling this method also requests the deformation for the next rendered frame, even if no camera sees the instance.
+				The buffer may be a different one after each frame. Call this method every frame instead of keeping the returned [RID].
+				Returns an invalid [RID] if the instance is not deformed, if the deformation was not computed yet, or if the rendering backend does not expose [RenderingDevice] [RID]s (such as the OpenGL backend).
+			</description>
+		</method>
 		<method name="instance_set_base">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />

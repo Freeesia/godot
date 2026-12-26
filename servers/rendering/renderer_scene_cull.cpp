@@ -1059,6 +1059,21 @@ void RendererSceneCull::instance_set_blend_shape_weight(RID p_instance, int p_sh
 	_instance_queue_update(instance, false, false);
 }
 
+RID RendererSceneCull::instance_get_surface_vertex_buffer_rd_rid(RID p_instance, int p_surface) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL_V(instance, RID());
+
+	if (instance->update_item.in_list()) {
+		_update_dirty_instance(instance);
+	}
+
+	if (instance->mesh_instance.is_null()) {
+		return RID();
+	}
+	RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
+	return RSG::mesh_storage->mesh_instance_surface_get_vertex_buffer_rd_rid(instance->mesh_instance, p_surface);
+}
+
 void RendererSceneCull::instance_set_surface_override_material(RID p_instance, int p_surface, RID p_material) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
@@ -3489,12 +3504,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		print_line("time taken: " + rtos(time_avg / time_count));
 #endif
 
-		if (scene_cull_result.mesh_instances.size()) {
-			for (uint64_t i = 0; i < scene_cull_result.mesh_instances.size(); i++) {
-				RSG::mesh_storage->mesh_instance_check_for_update(scene_cull_result.mesh_instances[i]);
-			}
-			RSG::mesh_storage->update_mesh_instances();
+		for (uint64_t i = 0; i < scene_cull_result.mesh_instances.size(); i++) {
+			RSG::mesh_storage->mesh_instance_check_for_update(scene_cull_result.mesh_instances[i]);
 		}
+		// Instances outside the view may also be waiting (see instance_get_surface_vertex_buffer_rd_rid()).
+		RSG::mesh_storage->update_mesh_instances();
 	}
 
 	//render shadows

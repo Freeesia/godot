@@ -11,3 +11,4 @@
 |---|---|---|---|---|---|
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
+| instance-vertex-buffer | 骨で変形した後の頂点バッファーを返し、カメラに写らない人も変形させる（レイの加速構造で、描画の変形の結果を使い回す） | Freeesia/Fyvem#490 | 自作 | `servers/rendering/renderer_scene_cull.cpp`、`servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp` | 有効 |
