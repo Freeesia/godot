@@ -378,6 +378,9 @@ SSEffects::SSEffects() {
 		sss_modes.push_back("\n#define USE_11_SAMPLES\n");
 		sss_modes.push_back("\n#define USE_17_SAMPLES\n");
 		sss_modes.push_back("\n#define USE_25_SAMPLES\n");
+		sss_modes.push_back("\n#define USE_11_SAMPLES\n#define MODE_DEFERRED\n");
+		sss_modes.push_back("\n#define USE_17_SAMPLES\n#define MODE_DEFERRED\n");
+		sss_modes.push_back("\n#define USE_25_SAMPLES\n#define MODE_DEFERRED\n");
 
 		sss.shader.initialize(sss_modes);
 
@@ -1960,4 +1963,59 @@ void SSEffects::sub_surface_scattering(Ref<RenderSceneBuffersRD> p_render_buffer
 
 		RD::get_singleton()->compute_list_end();
 	}
+}
+
+void SSEffects::sub_surface_scattering_deferred(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_color, RID p_specular, RID p_depth, const Projection &p_camera) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	const Size2i screen_size = p_render_buffers->get_internal_size();
+
+	// Glow and screen textures overwrite the blur texture later in the frame, so it can hold the result of the first pass.
+	p_render_buffers->allocate_blur_textures();
+	RID intermediate = p_render_buffers->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 0);
+	// Both passes only write where the light scatters.
+	RD::get_singleton()->texture_clear(intermediate, Color(0, 0, 0, 0), 0, 1, 0, 1);
+
+	Plane p = p_camera.xform4(Plane(1, 0, -1, 1));
+	p.normal /= p.d;
+
+	SubSurfaceScatteringPushConstant push_constant = {};
+	push_constant.screen_size[0] = screen_size.x;
+	push_constant.screen_size[1] = screen_size.y;
+	push_constant.camera_z_far = p_camera.get_z_far();
+	push_constant.camera_z_near = p_camera.get_z_near();
+	push_constant.orthogonal = p_camera.is_orthogonal();
+	push_constant.unit_size = p.normal.x;
+	push_constant.scale = sss_scale;
+	push_constant.depth_scale = sss_depth_scale;
+
+	const int mode = int(SUBSURFACE_SCATTERING_MODE_DEFERRED_LOW_QUALITY) + int(sss_quality) - 1;
+	RID shader = sss.shader.version_get_shader(sss.shader_version, mode);
+	RID sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+	RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, p_depth }));
+	RD::Uniform u_specular(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, p_specular }));
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, sss.pipelines[mode].get_rid());
+
+	for (int i = 0; i < 2; i++) {
+		RD::Uniform u_source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, i == 0 ? p_color : intermediate }));
+		RD::Uniform u_dest(RD::UNIFORM_TYPE_IMAGE, 0, i == 0 ? intermediate : p_color);
+
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 0, u_source), 0);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 1, u_dest), 1);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 2, u_depth), 2);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 3, u_specular), 3);
+
+		push_constant.vertical = i;
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SubSurfaceScatteringPushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, screen_size.width, screen_size.height, 1);
+		RD::get_singleton()->compute_list_add_barrier(compute_list);
+	}
+
+	RD::get_singleton()->compute_list_end();
 }

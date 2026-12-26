@@ -1059,6 +1059,12 @@ layout(location = 5) out vec2 ao_specular_output_buffer;
 
 #include "../scene_forward_gi_inc.glsl"
 #include "irradiance_probes_inc.glsl"
+#if defined(SSS_MODE_SKIN) && defined(ENABLE_SSS) && !defined(MODE_SEPARATE_SPECULAR)
+// Without separate specular there is no screen-space blur, so lights approximate how skin scatters.
+#define LIGHT_SKIN_APPROXIMATION_USED
+half skin_scattering = half(0.0);
+#endif
+
 #include "../scene_forward_lights_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
@@ -1338,6 +1344,10 @@ void fragment_shader(in SceneData scene_data) {
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 	transmittance_color.a *= sss_strength;
+#endif
+
+#ifdef LIGHT_SKIN_APPROXIMATION_USED
+	skin_scattering = half(sss_strength);
 #endif
 
 #ifdef LIGHT_VERTEX_USED
@@ -3211,6 +3221,14 @@ void fragment_shader(in SceneData scene_data) {
 #endif
 	diffuse_buffer = vec4(emission + diffuse_light + ambient_light, sss_strength);
 	specular_buffer = vec4(direct_specular_light + indirect_specular_light, metallic);
+#endif
+
+#ifdef MODE_DEFERRED_AMBIENT
+	// Only surfaces that scatter light keep their specular apart, the blur puts it back in them.
+	if (diffuse_buffer.a == 0.0) {
+		diffuse_buffer.rgb += specular_buffer.rgb;
+		specular_buffer = vec4(0.0);
+	}
 #endif
 
 #ifndef FOG_DISABLED
