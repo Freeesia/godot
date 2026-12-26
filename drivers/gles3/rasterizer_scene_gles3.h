@@ -924,6 +924,8 @@ public:
 	void sky_set_mode(RID p_sky, RSE::SkyMode p_mode) override;
 	void sky_set_material(RID p_sky, RID p_material) override;
 	Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) override;
+	RID sky_get_radiance_rd_texture(RID p_sky) const override { return RID(); }
+	RID get_environment_brdf_rd_texture() const override { return RID(); }
 	float sky_get_baked_exposure(RID p_sky) const;
 
 	/* ENVIRONMENT API */

@@ -1663,6 +1663,12 @@
 				Returns the default clear color which is used when a specific clear color has not been selected. See also [method set_default_clear_color].
 			</description>
 		</method>
+		<method name="get_environment_brdf_rd_texture" qualifiers="const">
+			<return type="RID" />
+			<description>
+				Returns the [RenderingDevice] texture with the integrated BRDF that Forward+ uses for environment reflections. The horizontal axis is the dot product of the normal and the view direction, and the vertical axis is one minus the roughness. Red is the weight of the reflectance at grazing angles, and green is the sum of all weights. Returns an invalid RID with the other rendering methods.
+			</description>
+		</method>
 		<method name="get_frame_profile">
 			<return type="Dictionary" />
 			<description>
@@ -3831,6 +3837,13 @@
 				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
 			</description>
 		</method>
+		<method name="sky_get_radiance_rd_texture" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="sky" type="RID" />
+			<description>
+				Returns the [RenderingDevice] texture with the radiance of the sky, in octahedral projection with a border. Returns an invalid RID when the sky has not been drawn yet, or with the Compatibility renderer. The texture is replaced when the sky's mode or radiance size changes.
+			</description>
+		</method>
 		<method name="sky_set_material">
 			<return type="void" />
 			<param index="0" name="sky" type="RID" />
@@ -5755,6 +5768,9 @@
 		</constant>
 		<constant name="COMPOSITOR_EFFECT_FLAG_NEEDS_SEPARATE_SPECULAR" value="16" enum="CompositorEffectFlags">
 			The rendering effect requires specular data to be separated out (Forward+ only).
+		</constant>
+		<constant name="COMPOSITOR_EFFECT_FLAG_DEFERS_AMBIENT_LIGHT" value="32" enum="CompositorEffectFlags">
+			The rendering effect adds ambient light and reflections to opaque materials (Forward+ only). See [member CompositorEffect.defers_ambient_light].
 		</constant>
 		<constant name="COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE" value="0" enum="CompositorEffectCallbackType">
 			The callback is called before our opaque rendering pass, but after depth prepass (if applicable).

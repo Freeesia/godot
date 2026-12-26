@@ -640,6 +640,8 @@ public:
 	virtual void sky_set_mode(RID p_sky, RSE::SkyMode p_mode) = 0;
 	virtual void sky_set_material(RID p_sky, RID p_material) = 0;
 	virtual Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) = 0;
+	virtual RID sky_get_radiance_rd_texture(RID p_sky) const = 0;
+	virtual RID get_environment_brdf_rd_texture() const = 0;
 
 	/* COMPOSITOR EFFECTS API */
 
