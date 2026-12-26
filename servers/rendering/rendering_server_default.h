@@ -427,6 +427,8 @@ public:
 	FUNC2RC(RID, mesh_surface_get_attribute_buffer_rd_rid, RID, int)
 	FUNC2RC(RID, mesh_surface_get_skin_buffer_rd_rid, RID, int)
 	FUNC2RC(RID, mesh_surface_get_index_buffer_rd_rid, RID, int)
+	FUNC2RC(AABB, mesh_surface_get_aabb, RID, int)
+	FUNC2RC(Vector4, mesh_surface_get_uv_scale, RID, int)
 
 	FUNC1(mesh_debug_usage, List<RenderingServerTypes::MeshInfo> *)
 

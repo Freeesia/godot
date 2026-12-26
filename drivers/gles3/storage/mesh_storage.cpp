@@ -516,6 +516,20 @@ void MeshStorage::_mesh_surface_clear(Mesh *mesh, int p_surface) {
 	memdelete(mesh->surfaces[p_surface]);
 }
 
+AABB MeshStorage::mesh_surface_get_aabb(RID p_mesh, int p_surface) const {
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	ERR_FAIL_NULL_V(mesh, AABB());
+	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_surface, mesh->surface_count, AABB());
+	return mesh->surfaces[p_surface]->aabb;
+}
+
+Vector4 MeshStorage::mesh_surface_get_uv_scale(RID p_mesh, int p_surface) const {
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	ERR_FAIL_NULL_V(mesh, Vector4());
+	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_surface, mesh->surface_count, Vector4());
+	return mesh->surfaces[p_surface]->uv_scale;
+}
+
 int MeshStorage::mesh_get_blend_shape_count(RID p_mesh) const {
 	const Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 	ERR_FAIL_NULL_V(mesh, -1);
