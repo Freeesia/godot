@@ -1285,6 +1285,21 @@ const RendererSceneRender::CameraData *RendererViewport::viewport_get_prev_camer
 	return &viewport->prev_camera_data;
 }
 
+void RendererViewport::viewport_reset_history(RID p_viewport) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL(viewport);
+	viewport->reset_history = true;
+}
+
+bool RendererViewport::viewport_take_reset_history(RID p_viewport, RID p_camera) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL_V(viewport, false);
+	const bool reset = viewport->reset_history || viewport->prev_camera != p_camera;
+	viewport->reset_history = false;
+	viewport->prev_camera = p_camera;
+	return reset;
+}
+
 void RendererViewport::viewport_set_disable_2d(RID p_viewport, bool p_disable) {
 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL(viewport);

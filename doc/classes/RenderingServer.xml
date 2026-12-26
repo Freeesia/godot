@@ -4274,6 +4274,13 @@
 				Detaches a viewport from a canvas.
 			</description>
 		</method>
+		<method name="viewport_reset_history">
+			<return type="void" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Makes the next frame of the specified viewport ignore the previous frames in temporal antialiasing and in FSR 2 and MetalFX Temporal upscaling, and treat the camera as if it had not moved. Call this when the camera jumps to another place, so that the image of the previous place does not remain. This is done automatically when another camera becomes current.
+			</description>
+		</method>
 		<method name="viewport_set_active">
 			<return type="void" />
 			<param index="0" name="viewport" type="RID" />

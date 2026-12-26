@@ -1395,6 +1395,7 @@ void RendererSceneRenderRD::render_scene(const Ref<RenderSceneBuffers> &p_render
 		scene_data.prev_cam_transform = p_prev_camera_data->main_transform;
 		scene_data.prev_cam_projection = p_prev_camera_data->main_projection;
 		scene_data.prev_taa_jitter = p_prev_camera_data->taa_jitter;
+		scene_data.reset_history = p_camera_data->reset_history;
 
 		for (uint32_t v = 0; v < p_camera_data->view_count; v++) {
 			scene_data.prev_view_projection[v] = p_prev_camera_data->view_projection[v];
