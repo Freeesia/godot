@@ -2582,6 +2582,14 @@
 				[b]Note:[/b] This mesh must have exactly the same vertex positions as the source mesh (including the source mesh's LODs, if present). If vertex positions differ, then the mesh will not draw correctly.
 			</description>
 		</method>
+		<method name="mesh_surface_get_aabb" qualifiers="const">
+			<return type="AABB" />
+			<param index="0" name="mesh" type="RID" />
+			<param index="1" name="surface" type="int" />
+			<description>
+				Returns the bounding box of the given mesh surface. In surfaces created with [constant ARRAY_FLAG_COMPRESS_ATTRIBUTES], the positions in the vertex buffer are relative to this box: [code]position = aabb.position + buffer_value * aabb.size[/code], with [code]buffer_value[/code] in the 0 to 1 range.
+			</description>
+		</method>
 		<method name="mesh_surface_get_arrays" qualifiers="const">
 			<return type="Array" />
 			<param index="0" name="mesh" type="RID" />
@@ -2683,6 +2691,14 @@
 				Returns the [RenderingDevice] [RID] handle of the skin buffer of the given mesh surface (Bones, Weights). The returned [RID] can be used like any other buffer on the [RenderingDevice], so the skin data can be read or written from a compute shader without a CPU round-trip.
 				This buffer is created with the storage-buffer usage bit whenever the surface has skinning data, so it can be bound as a storage buffer in compute even without [constant ARRAY_FLAG_USE_STORAGE_BUFFER].
 				Returns an invalid [RID] if the surface has no skin buffer or if the rendering backend does not expose [RenderingDevice] [RID]s (such as the OpenGL backend).
+			</description>
+		</method>
+		<method name="mesh_surface_get_uv_scale" qualifiers="const">
+			<return type="Vector4" />
+			<param index="0" name="mesh" type="RID" />
+			<param index="1" name="surface" type="int" />
+			<description>
+				Returns the scale of the texture coordinates in the attribute buffer of the given mesh surface, for surfaces created with [constant ARRAY_FLAG_COMPRESS_ATTRIBUTES]. X and Y are for UV, Z and W for UV2: [code]uv = (buffer_value - 0.5) * scale[/code]. If the scale is zero, the values in the buffer are used as they are.
 			</description>
 		</method>
 		<method name="mesh_surface_get_vertex_buffer_rd_rid" qualifiers="const">

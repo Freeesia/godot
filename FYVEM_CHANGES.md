@@ -11,3 +11,4 @@
 |---|---|---|---|---|---|
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
+| mesh-surface-compression | 圧縮されたメッシュの頂点と UV を元に戻す値（面ごとの範囲と UV の倍率）を、CPU へ頂点を読み戻さずに返す | Freeesia/Fyvem#487 | 自作 | `servers/rendering/renderer_rd/storage_rd/mesh_storage.cpp`、`drivers/gles3/storage/mesh_storage.cpp` | 有効 |
