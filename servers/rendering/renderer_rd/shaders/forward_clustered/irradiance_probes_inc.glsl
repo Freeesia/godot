@@ -11,12 +11,15 @@ vec2 irradiance_probe_oct(vec3 n) {
 // Returns the ambient light multiplied by the coverage, and the coverage.
 vec4 irradiance_probes_sample(vec3 position, vec3 normal) {
 	vec4 result = vec4(0.0);
+	float covered = 0.0;
 	for (int cascade = 0; cascade < int(irradiance_probes.cascade_count); cascade++) {
 		float spacing = irradiance_probes.spacing[cascade];
 		vec3 biased = position + normal * 0.3 * spacing;
 		// Fade out over the last two probes.
 		vec3 edge = vec3(IRRADIANCE_PROBE_GRID / 2 - 1) - abs(biased - irradiance_probes.center) / spacing;
-		float share = clamp(min(edge.x, min(edge.y, edge.z)) * 0.5, 0.0, 1.0) * (1.0 - result.a);
+		float inside = clamp(min(edge.x, min(edge.y, edge.z)) * 0.5, 0.0, 1.0);
+		covered = max(covered, inside);
+		float share = inside * (1.0 - result.a);
 		if (share <= 0.0) {
 			continue;
 		}
@@ -48,12 +51,14 @@ vec4 irradiance_probes_sample(vec3 position, vec3 normal) {
 				visible = variance / (variance + excess * excess);
 				visible = max(visible * visible * visible, 0.02);
 			}
-			float weight = (weights.x * weights.y * weights.z + 1e-3) * (facing * facing + 0.2) * visible;
+			float weight = (weights.x * weights.y * weights.z + 1e-5) * (facing * facing + 0.2) * visible;
 			sum += vec4(light.rgb, 1.0) * weight;
 		}
 		if (sum.a > 0.0) {
-			result += vec4(sum.rgb / sum.a, 1.0) * share;
+			// Blend with the coarser cascade where few probes are visible.
+			result += vec4(sum.rgb / sum.a, 1.0) * share * min(sum.a * 8.0, 1.0);
 		}
 	}
-	return result;
+	// Inside the range, do not fill the missing part with the sky.
+	return result.a > 0.0 ? result * (covered / result.a) : result;
 }
