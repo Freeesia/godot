@@ -1576,6 +1576,7 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 			device_functions.CreateAccelerationStructureKHR = PFN_vkCreateAccelerationStructureKHR(functions.GetDeviceProcAddr(vk_device, "vkCreateAccelerationStructureKHR"));
 			device_functions.DestroyAccelerationStructureKHR = PFN_vkDestroyAccelerationStructureKHR(functions.GetDeviceProcAddr(vk_device, "vkDestroyAccelerationStructureKHR"));
 			device_functions.GetAccelerationStructureBuildSizesKHR = PFN_vkGetAccelerationStructureBuildSizesKHR(functions.GetDeviceProcAddr(vk_device, "vkGetAccelerationStructureBuildSizesKHR"));
+			device_functions.GetAccelerationStructureDeviceAddressKHR = PFN_vkGetAccelerationStructureDeviceAddressKHR(functions.GetDeviceProcAddr(vk_device, "vkGetAccelerationStructureDeviceAddressKHR"));
 			device_functions.CmdBuildAccelerationStructuresKHR = PFN_vkCmdBuildAccelerationStructuresKHR(functions.GetDeviceProcAddr(vk_device, "vkCmdBuildAccelerationStructuresKHR"));
 			device_functions.CmdCopyAccelerationStructureKHR = PFN_vkCmdCopyAccelerationStructureKHR(functions.GetDeviceProcAddr(vk_device, "vkCmdCopyAccelerationStructureKHR"));
 			device_functions.CmdWriteAccelerationStructuresPropertiesKHR = PFN_vkCmdWriteAccelerationStructuresPropertiesKHR(functions.GetDeviceProcAddr(vk_device, "vkCmdWriteAccelerationStructuresPropertiesKHR"));
@@ -6576,8 +6577,16 @@ RDD::AccelerationStructureID RenderingDeviceDriverVulkan::blas_create_compacted(
 }
 
 uint64_t RenderingDeviceDriverVulkan::acceleration_structure_get_device_address(AccelerationStructureID p_acceleration_structure) {
+#if VULKAN_RAYTRACING_ENABLED
 	const AccelerationStructureInfo *accel_info = (const AccelerationStructureInfo *)p_acceleration_structure.id;
-	return buffer_get_device_address(accel_info->buffer);
+
+	VkAccelerationStructureDeviceAddressInfoKHR address_info = {};
+	address_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+	address_info.accelerationStructure = accel_info->vk_acceleration_structure;
+	return device_functions.GetAccelerationStructureDeviceAddressKHR(vk_device, &address_info);
+#else
+	return 0;
+#endif
 }
 
 RDD::QueryPoolID RenderingDeviceDriverVulkan::blas_compacted_size_query_pool_create(uint32_t p_query_count) {
