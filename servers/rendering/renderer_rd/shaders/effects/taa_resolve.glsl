@@ -54,6 +54,7 @@ layout(push_constant, std430) uniform Params {
 	float disocclusion_threshold; // 0.1 / max(params.resolution.x, params.resolution.y)
 	float variance_dynamic;
 	bool reset;
+	uint pad[3];
 }
 params;
 
