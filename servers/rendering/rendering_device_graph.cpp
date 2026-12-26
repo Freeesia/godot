@@ -830,6 +830,25 @@ void RenderingDeviceGraph::_add_acceleration_structure_barrier_to_command(RDD::A
 	r_barrier_count++;
 }
 
+void RenderingDeviceGraph::_run_blas_build_batch_command(RDD::CommandBufferID p_command_buffer, const RecordedBottomLevelAccelerationStructureBuildCommand *p_command) {
+	RDD::MemoryAccessBarrier build_barrier;
+	build_barrier.src_access = RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT;
+	build_barrier.dst_access = RDD::BarrierAccessBits(RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_READ_BIT | RDD::BARRIER_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT);
+
+	const BottomLevelAccelerationStructureBuild *builds = p_command->builds();
+	for (uint32_t i = 0; i < p_command->build_count; i++) {
+		if (builds[i].barrier_before) {
+			driver->command_pipeline_barrier(p_command_buffer, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, build_barrier, {}, {}, {});
+		}
+		driver->command_build_blas(p_command_buffer, builds[i].acceleration_structure, p_command->scratch_buffer, builds[i].scratch_offset, builds[i].update);
+	}
+
+	if (p_command->compacted_size_query_count > 0) {
+		driver->command_pipeline_barrier(p_command_buffer, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, build_barrier, {}, {}, {});
+		driver->command_write_blas_compacted_sizes(p_command_buffer, p_command->compacted_size_query_pool, VectorView(p_command->compacted_size_queries(), p_command->compacted_size_query_count));
+	}
+}
+
 void RenderingDeviceGraph::_run_raytracing_list_command(RDD::CommandBufferID p_command_buffer, const uint8_t *p_instruction_data, uint32_t p_instruction_data_size) {
 	uint32_t instruction_data_cursor = 0;
 	while (instruction_data_cursor < p_instruction_data_size) {
@@ -1121,8 +1140,11 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level, const RecordedC
 
 		switch (command->type) {
 			case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
-				const RecordedBottomLevelAccelerationStructureBuildCommand *blas_build_command = reinterpret_cast<const RecordedBottomLevelAccelerationStructureBuildCommand *>(command);
-				driver->command_build_blas(r_command_buffer, blas_build_command->acceleration_structure, blas_build_command->scratch_buffer);
+				_run_blas_build_batch_command(r_command_buffer, reinterpret_cast<const RecordedBottomLevelAccelerationStructureBuildCommand *>(command));
+			} break;
+			case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_COMPACT: {
+				const RecordedBottomLevelAccelerationStructureCompactCommand *blas_compact_command = reinterpret_cast<const RecordedBottomLevelAccelerationStructureCompactCommand *>(command);
+				driver->command_copy_blas_compacted(r_command_buffer, blas_compact_command->source, blas_compact_command->destination);
 			} break;
 			case RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
 				const RecordedTopLevelAccelerationStructureBuildCommand *tlas_build_command = reinterpret_cast<const RecordedTopLevelAccelerationStructureBuildCommand *>(command);
@@ -1827,34 +1849,58 @@ void RenderingDeviceGraph::begin() {
 #endif
 }
 
-void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
+void RenderingDeviceGraph::add_blas_build_batch(VectorView<BottomLevelAccelerationStructureBuild> p_builds, RDD::BufferID p_scratch_buffer, ResourceTracker *p_scratch_tracker, RDD::QueryPoolID p_compacted_size_query_pool, VectorView<RDD::AccelerationStructureID> p_compacted_size_queries, VectorView<ResourceTracker *> p_dst_trackers, VectorView<ResourceTracker *> p_src_trackers) {
 	int32_t command_index;
-	RecordedBottomLevelAccelerationStructureBuildCommand *command = static_cast<RecordedBottomLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedBottomLevelAccelerationStructureBuildCommand), command_index));
+	const uint32_t command_size = sizeof(RecordedBottomLevelAccelerationStructureBuildCommand) + p_builds.size() * sizeof(BottomLevelAccelerationStructureBuild) + p_compacted_size_queries.size() * sizeof(RDD::AccelerationStructureID);
+	RecordedBottomLevelAccelerationStructureBuildCommand *command = static_cast<RecordedBottomLevelAccelerationStructureBuildCommand *>(_allocate_command(command_size, command_index));
 	command->type = RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD;
 	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
-	command->acceleration_structure = p_acceleration_structure;
 	command->scratch_buffer = p_scratch_buffer;
+	command->compacted_size_query_pool = p_compacted_size_query_pool;
+	command->build_count = p_builds.size();
+	command->compacted_size_query_count = p_compacted_size_queries.size();
+	for (uint32_t i = 0; i < p_builds.size(); i++) {
+		command->builds()[i] = p_builds[i];
+	}
+	for (uint32_t i = 0; i < p_compacted_size_queries.size(); i++) {
+		command->compacted_size_queries()[i] = p_compacted_size_queries[i];
+	}
 
 	thread_local LocalVector<ResourceTracker *> trackers;
 	thread_local LocalVector<ResourceUsage> usages;
+	trackers.clear();
+	usages.clear();
 
-	// Sources and destination.
-	uint32_t resource_count = p_src_trackers.size() + 1;
-	trackers.resize(resource_count);
-	usages.resize(resource_count);
-
-	for (uint32_t i = 0; i < p_src_trackers.size(); ++i) {
-		trackers[i] = p_src_trackers[i];
-		usages[i] = RESOURCE_USAGE_STORAGE_BUFFER_READ;
+	for (uint32_t i = 0; i < p_src_trackers.size(); i++) {
+		trackers.push_back(p_src_trackers[i]);
+		usages.push_back(RESOURCE_USAGE_STORAGE_BUFFER_READ);
 	}
 
-	trackers[resource_count - 1] = p_dst_tracker;
-	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
+	for (uint32_t i = 0; i < p_dst_trackers.size(); i++) {
+		trackers.push_back(p_dst_trackers[i]);
+		usages.push_back(RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE);
+	}
+
+	trackers.push_back(p_scratch_tracker);
+	usages.push_back(RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE);
 
 	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
 }
 
-void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
+void RenderingDeviceGraph::add_blas_compact(RDD::AccelerationStructureID p_src, ResourceTracker *p_src_tracker, RDD::AccelerationStructureID p_dst, ResourceTracker *p_dst_tracker) {
+	int32_t command_index;
+	RecordedBottomLevelAccelerationStructureCompactCommand *command = static_cast<RecordedBottomLevelAccelerationStructureCompactCommand *>(_allocate_command(sizeof(RecordedBottomLevelAccelerationStructureCompactCommand), command_index));
+	command->type = RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_COMPACT;
+	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
+	command->source = p_src;
+	command->destination = p_dst;
+
+	ResourceTracker *trackers[2] = { p_src_tracker, p_dst_tracker };
+	ResourceUsage usages[2] = { RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ, RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE };
+	_add_command_to_graph(trackers, usages, 2, command_index, command);
+}
+
+void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, ResourceTracker *p_scratch_tracker, RDD::BufferID p_instance_buffer, ResourceTracker *p_instance_tracker, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
 	int32_t command_index;
 	RecordedTopLevelAccelerationStructureBuildCommand *command = static_cast<RecordedTopLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedTopLevelAccelerationStructureBuildCommand), command_index));
 	command->type = RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD;
@@ -1867,19 +1913,24 @@ void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceler
 
 	thread_local LocalVector<ResourceTracker *> trackers;
 	thread_local LocalVector<ResourceUsage> usages;
-
-	// Sources and destination.
-	uint32_t resource_count = p_src_trackers.size() + 1;
-	trackers.resize(resource_count);
-	usages.resize(resource_count);
+	trackers.clear();
+	usages.clear();
 
 	for (uint32_t i = 0; i < p_src_trackers.size(); ++i) {
-		trackers[i] = p_src_trackers[i];
-		usages[i] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ;
+		trackers.push_back(p_src_trackers[i]);
+		usages.push_back(RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ);
 	}
 
-	trackers[resource_count - 1] = p_dst_tracker;
-	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
+	if (p_instance_tracker != nullptr) {
+		trackers.push_back(p_instance_tracker);
+		usages.push_back(RESOURCE_USAGE_STORAGE_BUFFER_READ);
+	}
+
+	trackers.push_back(p_dst_tracker);
+	usages.push_back(RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE);
+
+	trackers.push_back(p_scratch_tracker);
+	usages.push_back(RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE);
 
 	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
 }
@@ -2697,6 +2748,7 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers, RD
 		const uint32_t PriorityTable[] = {
 			0, // TYPE_NONE
 			6, // TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD
+			6, // TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_COMPACT
 			6, // TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD
 			1, // TYPE_BUFFER_CLEAR
 			1, // TYPE_BUFFER_COPY

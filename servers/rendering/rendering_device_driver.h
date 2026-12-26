@@ -779,6 +779,9 @@ public:
 
 	virtual void acceleration_structure_free(AccelerationStructureID p_acceleration_structure) = 0;
 	virtual uint32_t acceleration_structure_get_scratch_size_bytes(AccelerationStructureID p_acceleration_structure) = 0;
+	virtual AccelerationStructureID blas_create_compacted(AccelerationStructureID p_source, uint64_t p_size) = 0;
+	virtual uint64_t acceleration_structure_get_device_address(AccelerationStructureID p_acceleration_structure) = 0;
+	virtual QueryPoolID blas_compacted_size_query_pool_create(uint32_t p_query_count) = 0;
 
 	// ----- PIPELINE -----
 
@@ -801,7 +804,9 @@ public:
 
 	// ----- COMMANDS -----
 
-	virtual void command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) = 0;
+	virtual void command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, uint64_t p_scratch_offset, bool p_update) = 0;
+	virtual void command_write_blas_compacted_sizes(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, VectorView<AccelerationStructureID> p_acceleration_structures) = 0;
+	virtual void command_copy_blas_compacted(CommandBufferID p_cmd_buffer, AccelerationStructureID p_source, AccelerationStructureID p_destination) = 0;
 	virtual void command_build_tlas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count) = 0;
 	virtual void command_bind_raytracing_pipeline(CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) = 0;
 	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) = 0;
