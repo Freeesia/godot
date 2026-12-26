@@ -6,6 +6,7 @@
 	<description>
 		This object manages all 3D rendering buffers for the rendering device based renderers. An instance of this object is created for every viewport that has 3D rendering enabled. See also [RenderSceneBuffers].
 		All buffers are organized in [b]contexts[/b]. The default context is called [b]render_buffers[/b] and can contain amongst others the color buffer, depth buffer, velocity buffers, VRS density map and MSAA variants of these buffers.
+		When using FSR 2, a [CompositorEffect] can create a single channel texture named [code]composition[/code] in the [b]fsr2[/b] context at the internal size. FSR 2 uses it as the transparency and composition mask: at [code]1.0[/code] a pixel relies less on the previous frames. Use it for reflections, whose movement does not match the motion vectors.
 		Buffers are only guaranteed to exist during rendering of the viewport.
 		[b]Note:[/b] This is an internal rendering server object. Do not instantiate this class from a script.
 	</description>

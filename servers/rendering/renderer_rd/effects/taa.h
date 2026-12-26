@@ -40,7 +40,7 @@ public:
 	TAA();
 	~TAA();
 
-	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far);
+	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, uint32_t &r_history, bool p_reset);
 
 private:
 	struct TAAResolvePushConstant {
@@ -48,13 +48,15 @@ private:
 		float resolution_height;
 		float disocclusion_threshold;
 		float variance_dynamic;
+		uint32_t reset;
+		uint32_t pad[3];
 	};
 
 	TaaResolveShaderRD taa_shader;
 	RID shader_version;
 	RID pipeline;
 
-	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far);
+	void resolve(RID p_frame, RID p_output, RID p_depth, RID p_velocity, RID p_history, Size2 p_resolution, bool p_reset);
 };
 
 } // namespace RendererRD

@@ -2799,6 +2799,8 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_bu
 		ERR_FAIL_MSG("Unsupported camera setup.");
 	}
 
+	camera_data.reset_history = RSG::viewport->viewport_take_reset_history(p_viewport, p_camera);
+
 	RID environment = _render_get_environment(p_camera, p_scenario);
 	RID compositor = _render_get_compositor(p_camera, p_scenario);
 
@@ -3727,7 +3729,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 	const RendererSceneRender::CameraData *prev_camera_data = p_camera_data;
 	if (p_viewport.is_valid()) {
 		occluders_tex = RSG::viewport->viewport_get_occluder_debug_texture(p_viewport);
-		prev_camera_data = RSG::viewport->viewport_get_prev_camera_data(p_viewport);
+		if (!p_camera_data->reset_history) {
+			prev_camera_data = RSG::viewport->viewport_get_prev_camera_data(p_viewport);
+		}
 	}
 
 	RENDER_TIMESTAMP("Render 3D Scene");
