@@ -65,6 +65,9 @@ public:
 		RSE::ViewportUpdateMode update_mode = RSE::VIEWPORT_UPDATE_WHEN_VISIBLE;
 		RID render_target;
 		RID render_target_texture;
+		RID capture_texture;
+		int capture_before_layer = 0;
+		Callable capture_callback;
 		Ref<RenderSceneBuffers> render_buffers;
 
 		RSE::ViewportMSAA msaa_2d = RSE::VIEWPORT_MSAA_DISABLED;
@@ -246,6 +249,7 @@ public:
 
 	RID viewport_get_render_target(RID p_viewport) const;
 	RID viewport_get_texture(RID p_viewport) const;
+	Error viewport_request_canvas_capture(RID p_viewport, int p_before_layer, RID p_texture, const Callable &p_callback);
 	RID viewport_get_occluder_debug_texture(RID p_viewport) const;
 
 	void viewport_set_prev_camera_data(RID p_viewport, const RendererSceneRender::CameraData *p_camera_data);

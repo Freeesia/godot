@@ -4230,6 +4230,19 @@
 				Detaches a viewport from a canvas.
 			</description>
 		</method>
+		<method name="viewport_request_canvas_capture">
+			<return type="int" enum="Error" />
+			<param index="0" name="viewport" type="RID" />
+			<param index="1" name="before_layer" type="int" />
+			<param index="2" name="texture" type="RID" />
+			<param index="3" name="callback" type="Callable" />
+			<description>
+				On the next draw of [param viewport], copies the viewport on the GPU just before the first canvas with a layer greater than or equal to [param before_layer], or after all canvases if there is no such layer. The result is bilinearly scaled to the size of [param texture]. Request once per frame for continuous capture.
+				Use [method call_on_render_thread] to create a separate [param texture] on the global [RenderingDevice] as a single-sample 2D [constant RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM] color attachment. Keep it alive until [param callback] runs. The caller owns and frees the texture.
+				[param callback] runs without arguments on the render thread after recording the copy, before GPU completion. For asynchronous readback, include [constant RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT] and call [method RenderingDevice.texture_get_data_async] from the callback.
+				Returns [constant @GlobalScope.ERR_UNAVAILABLE] without a rendering device, [constant @GlobalScope.ERR_BUSY] if a request is pending, or [constant @GlobalScope.OK] on success.
+			</description>
+		</method>
 		<method name="viewport_set_active">
 			<return type="void" />
 			<param index="0" name="viewport" type="RID" />

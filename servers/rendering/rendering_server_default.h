@@ -769,6 +769,7 @@ public:
 
 	FUNC1RC(RID, viewport_get_render_target, RID)
 	FUNC1RC(RID, viewport_get_texture, RID)
+	FUNC4R(Error, viewport_request_canvas_capture, RID, int, RID, const Callable &)
 
 	FUNC2(viewport_set_disable_2d, RID, bool)
 	FUNC2(viewport_set_environment_mode, RID, RSE::ViewportEnvironmentMode)

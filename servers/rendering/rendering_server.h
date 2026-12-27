@@ -573,6 +573,7 @@ public:
 
 	virtual RID viewport_get_render_target(RID p_viewport) const = 0;
 	virtual RID viewport_get_texture(RID p_viewport) const = 0;
+	virtual Error viewport_request_canvas_capture(RID p_viewport, int p_before_layer, RID p_texture, const Callable &p_callback) = 0;
 
 	virtual void viewport_set_environment_mode(RID p_viewport, RSE::ViewportEnvironmentMode p_mode) = 0;
 	virtual void viewport_set_disable_3d(RID p_viewport, bool p_disable) = 0;
