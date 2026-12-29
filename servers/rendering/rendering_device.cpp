@@ -884,21 +884,10 @@ Error RenderingDevice::hit_sbt_range_update(RID p_hit_sbt, HitShaderBindingTable
 /**** BUFFER MANAGEMENT ****/
 /***************************/
 
-RDD::MemoryAllocationType RenderingDevice::_get_buffer_alloc_type(bool p_has_initial_data, Thread::ID p_thread_id) const {
-	bool gpu_mappable = false;
-
-	if (p_has_initial_data && driver->has_feature(SUPPORTS_GPU_MAPPABLE_BUFFER)) {
-		// Integrated GPUs have no cost when copying to GPU mappable buffers.
-		if (device.type == RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU) {
-			gpu_mappable = true;
-		} else {
-			// Discrete GPUs can have extra cost when copying to GPU mappable buffers. Avoid that work on the render thread.
-			if (p_thread_id != render_thread_id) {
-				gpu_mappable = true;
-			}
-		}
-	}
-
+RDD::MemoryAllocationType RenderingDevice::_get_buffer_alloc_type(bool p_has_initial_data) const {
+	// On discrete GPUs, a new block of GPU mappable memory can stall the whole GPU (about 0.4 ms per MiB on Windows with NVIDIA),
+	// so buffers loaded by other threads go through the transfer workers instead.
+	const bool gpu_mappable = p_has_initial_data && device.type == RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU && driver->has_feature(SUPPORTS_GPU_MAPPABLE_BUFFER);
 	return gpu_mappable ? RDD::MEMORY_ALLOCATION_TYPE_GPU_MAPPABLE : RDD::MEMORY_ALLOCATION_TYPE_GPU;
 }
 
@@ -1544,7 +1533,7 @@ RID RenderingDevice::storage_buffer_create(uint32_t p_size_bytes, Span<uint8_t> 
 		buffer.usage.set_flag(RDD::BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
 	}
 
-	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
+	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty());
 
 	buffer.driver_id = driver->buffer_create(buffer.size, buffer.usage, buffer.alloc_type, frames_drawn);
 	ERR_FAIL_COND_V(!buffer.driver_id, RID());
@@ -3942,7 +3931,7 @@ RID RenderingDevice::vertex_buffer_create(uint32_t p_size_bytes, Span<uint8_t> p
 		buffer.usage.set_flag(RDD::BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
 	}
 
-	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
+	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty());
 
 	buffer.driver_id = driver->buffer_create(buffer.size, buffer.usage, buffer.alloc_type, frames_drawn);
 	ERR_FAIL_COND_V(!buffer.driver_id, RID());
@@ -4160,7 +4149,7 @@ RID RenderingDevice::index_buffer_create(uint32_t p_index_count, IndexBufferForm
 		index_buffer.usage.set_flag(RDD::BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
 	}
 
-	index_buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
+	index_buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty());
 
 	index_buffer.driver_id = driver->buffer_create(index_buffer.size, index_buffer.usage, index_buffer.alloc_type, frames_drawn);
 	ERR_FAIL_COND_V(!index_buffer.driver_id, RID());
@@ -4426,7 +4415,7 @@ RID RenderingDevice::uniform_buffer_create(uint32_t p_size_bytes, Span<uint8_t> 
 		buffer.usage.clear_flag(RDD::BUFFER_USAGE_TRANSFER_TO_BIT);
 	}
 
-	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty(), Thread::get_caller_id());
+	buffer.alloc_type = _get_buffer_alloc_type(!p_data.is_empty());
 
 	buffer.driver_id = driver->buffer_create(buffer.size, buffer.usage, buffer.alloc_type, frames_drawn);
 	ERR_FAIL_COND_V(!buffer.driver_id, RID());
@@ -5530,7 +5519,9 @@ Error RenderingDevice::screen_prepare_for_drawing(DisplayServerEnums::WindowID p
 	}
 
 	bool resize_required = false;
+	uint64_t wait_begin_usec = OS::get_singleton()->get_ticks_usec();
 	RDD::FramebufferID framebuffer = driver->swap_chain_acquire_framebuffer(main_queue, it->value, resize_required);
+	gpu_wait_time_usec += OS::get_singleton()->get_ticks_usec() - wait_begin_usec;
 	if (resize_required) {
 		// Flush everything so nothing can be using the swap chain before resizing it.
 		_flush_and_stall_for_all_frames();
@@ -5541,7 +5532,9 @@ Error RenderingDevice::screen_prepare_for_drawing(DisplayServerEnums::WindowID p
 			return err;
 		}
 
+		wait_begin_usec = OS::get_singleton()->get_ticks_usec();
 		framebuffer = driver->swap_chain_acquire_framebuffer(main_queue, it->value, resize_required);
+		gpu_wait_time_usec += OS::get_singleton()->get_ticks_usec() - wait_begin_usec;
 	}
 
 	if (framebuffer.id == 0) {
@@ -8353,7 +8346,11 @@ void RenderingDevice::_begin_frame(bool p_presented) {
 
 	frames[frame].timestamp_result_count = frames[frame].timestamp_count;
 	frames[frame].timestamp_count = 0;
-	frames[frame].index = Engine::get_singleton()->get_frames_drawn();
+	// The main instance gets the number of the frame from set_captured_timestamps_frame().
+	if (!is_main_instance) {
+		frames[frame].index = Engine::get_singleton()->get_frames_drawn();
+	}
+	frames[frame].timestamp_result_index = frames[frame].index;
 }
 
 void RenderingDevice::_end_frame() {
@@ -8437,9 +8434,13 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain, RenderingD
 			// Semaphores always need to be signaled if it's not the last command buffer.
 		}
 
+		const uint64_t wait_begin_usec = OS::get_singleton()->get_ticks_usec();
 		driver->command_queue_execute_and_present(main_queue, wait_semaphores, command_buffer,
 				signal_semaphore ? signal_semaphore : VectorView<RDD::SemaphoreID>(), signal_fence,
 				swap_chains);
+		if (!swap_chains.is_empty()) {
+			gpu_wait_time_usec += OS::get_singleton()->get_ticks_usec() - wait_begin_usec;
+		}
 
 		// Make the next command buffer wait on the semaphore signaled by this one.
 		wait_semaphores.resize(1);
@@ -8469,7 +8470,9 @@ void RenderingDevice::_execute_frame(bool p_present) {
 	if (frame_can_present) {
 		if (separate_present_queue) {
 			// Issue the presentation separately if the presentation queue is different from the main queue.
+			const uint64_t wait_begin_usec = OS::get_singleton()->get_ticks_usec();
 			driver->command_queue_execute_and_present(present_queue, frames[frame].semaphore, {}, {}, {}, frames[frame].swap_chains_to_present);
+			gpu_wait_time_usec += OS::get_singleton()->get_ticks_usec() - wait_begin_usec;
 		}
 
 		frames[frame].swap_chains_to_present.clear();
@@ -8481,7 +8484,9 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 
 	if (frames[p_frame].fence_signaled) {
 		GodotProfileZoneGroupedFirst(_profile_zone, "driver->fence_wait");
+		const uint64_t wait_begin_usec = OS::get_singleton()->get_ticks_usec();
 		driver->fence_wait(frames[p_frame].fence);
+		gpu_wait_time_usec += OS::get_singleton()->get_ticks_usec() - wait_begin_usec;
 		frames[p_frame].fence_signaled = false;
 
 		// Flush any pending requests for asynchronous buffer downloads.
@@ -9104,9 +9109,14 @@ uint32_t RenderingDevice::get_captured_timestamps_count() const {
 	return frames[frame].timestamp_result_count;
 }
 
+void RenderingDevice::set_captured_timestamps_frame(uint64_t p_frame) {
+	ERR_RENDER_THREAD_GUARD();
+	frames[frame].index = p_frame;
+}
+
 uint64_t RenderingDevice::get_captured_timestamps_frame() const {
 	ERR_RENDER_THREAD_GUARD_V(0);
-	return frames[frame].index;
+	return frames[frame].timestamp_result_index;
 }
 
 uint64_t RenderingDevice::get_captured_timestamp_gpu_time(uint32_t p_index) const {

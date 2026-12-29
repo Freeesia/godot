@@ -103,8 +103,91 @@ layout(push_constant, std430) uniform Params {
 params;
 
 layout(set = 0, binding = 0) uniform sampler2D source_image;
+#ifdef MODE_DEFERRED
+layout(rgba16f, set = 1, binding = 0) uniform restrict image2D dest_image;
+#else
 layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_image;
+#endif
 layout(set = 2, binding = 0) uniform sampler2D source_depth;
+#ifdef MODE_DEFERRED
+layout(set = 3, binding = 0) uniform sampler2D source_specular;
+#endif
+
+float get_linear_depth(float depth) {
+	depth = depth * 2.0 - 1.0;
+	if (params.orthogonal) {
+		return -(depth * (params.camera_z_far - params.camera_z_near) - (params.camera_z_far + params.camera_z_near)) / 2.0;
+	} else {
+		return 2.0 * params.camera_z_near * params.camera_z_far / (params.camera_z_far + params.camera_z_near + depth * (params.camera_z_far - params.camera_z_near));
+	}
+}
+
+#ifdef MODE_DEFERRED
+
+// Reads whole pixels, because the colors next to the edge of the skin must not mix with it.
+void do_filter(inout vec3 color_accum, inout vec3 divisor, vec3 center, vec2 pixel, vec2 step, float depth, float inv_depth_range, bool p_skin) {
+	for (int i = 1; i < kernel_size; i++) {
+		ivec2 coords = ivec2(pixel + kernel[i].y * step);
+		if (any(lessThan(coords, ivec2(0))) || any(greaterThanEqual(coords, params.screen_size))) {
+			break;
+		}
+
+		vec4 color = texelFetch(source_image, coords, 0);
+		if (color.a == 0.0) {
+			break;
+		}
+
+		// Light does not cross the air between two surfaces, such as the nose and the cheek behind it.
+		float sample_depth = params.vertical ? color.a : get_linear_depth(texelFetch(source_depth, coords, 0).r);
+		float gap = abs(sample_depth - depth) * inv_depth_range;
+		vec3 w = p_skin ? skin_kernel[i].rgb : vec3(kernel[i].x);
+		color_accum += mix(color.rgb, center, min(gap, 1.0)) * w;
+		divisor += w;
+	}
+}
+
+void main() {
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+
+	if (any(greaterThanEqual(pixel, params.screen_size))) {
+		return;
+	}
+
+	vec4 base_color = texelFetch(source_image, pixel, 0);
+
+	if (base_color.a == 0.0) {
+		return;
+	}
+
+	// The first pass leaves the depth in the alpha, and the strength is still in the color that the second pass replaces.
+	float depth = params.vertical ? base_color.a : get_linear_depth(texelFetch(source_depth, pixel, 0).r);
+	float signed_strength = params.vertical ? imageLoad(dest_image, pixel).a : base_color.a;
+	float strength = abs(signed_strength);
+	float depth_scale = params.orthogonal ? params.unit_size : params.unit_size / depth;
+	float scale = mix(params.scale, depth_scale, params.depth_scale) * strength / 3.0;
+	// The length is the same in both directions, so it comes from the width.
+	vec2 step = (params.vertical ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) * scale * float(params.screen_size.x);
+
+	bool skin = signed_strength < 0.0;
+	vec3 divisor = skin ? skin_kernel[0].rgb : vec3(kernel[0].x);
+	vec3 color = base_color.rgb * divisor;
+
+	// The furthest sample is this far from the center, in world units.
+	float inv_depth_range = depth_scale / (scale * 2.0 * kernel[kernel_size - 1].y);
+
+	do_filter(color, divisor, base_color.rgb, vec2(pixel) + 0.5, step, depth, inv_depth_range, skin);
+	do_filter(color, divisor, base_color.rgb, vec2(pixel) + 0.5, -step, depth, inv_depth_range, skin);
+
+	color /= divisor;
+
+	if (params.vertical) {
+		imageStore(dest_image, pixel, vec4(color + texelFetch(source_specular, pixel, 0).rgb, 0.0));
+	} else {
+		imageStore(dest_image, pixel, vec4(color, depth));
+	}
+}
+
+#else
 
 void do_filter(inout vec3 color_accum, inout vec3 divisor, vec2 uv, vec2 step, bool p_skin) {
 	// Accumulate the other samples:
@@ -148,14 +231,12 @@ void main() {
 		vec2 dir = params.vertical ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
 
 		// Fetch linear depth of current pixel:
-		float depth = texture(source_depth, uv).r * 2.0 - 1.0;
+		float depth = get_linear_depth(texture(source_depth, uv).r);
 		float depth_scale;
 
 		if (params.orthogonal) {
-			depth = -(depth * (params.camera_z_far - params.camera_z_near) - (params.camera_z_far + params.camera_z_near)) / 2.0;
 			depth_scale = params.unit_size; //remember depth is negative by default in OpenGL
 		} else {
-			depth = 2.0 * params.camera_z_near * params.camera_z_far / (params.camera_z_far + params.camera_z_near + depth * (params.camera_z_far - params.camera_z_near));
 			depth_scale = params.unit_size / depth; //remember depth is negative by default in OpenGL
 		}
 
@@ -187,3 +268,5 @@ void main() {
 
 	imageStore(dest_image, ssC, base_color);
 }
+
+#endif // MODE_DEFERRED

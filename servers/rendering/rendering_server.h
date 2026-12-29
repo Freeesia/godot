@@ -153,6 +153,7 @@ public:
 	virtual void texture_2d_attach_streaming_state(RID p_texture, RID p_streaming_state) = 0;
 
 	Array _texture_debug_usage_bind();
+	Dictionary _get_frame_profile_bind();
 
 	virtual void texture_set_force_redraw_if_visible(RID p_texture, bool p_enable) = 0;
 
@@ -607,6 +608,7 @@ public:
 	virtual void viewport_set_screen_space_aa(RID p_viewport, RSE::ViewportScreenSpaceAA p_mode) = 0;
 
 	virtual void viewport_set_use_taa(RID p_viewport, bool p_use_taa) = 0;
+	virtual void viewport_reset_history(RID p_viewport) = 0;
 
 	virtual void viewport_set_use_debanding(RID p_viewport, bool p_use_debanding) = 0;
 
@@ -640,6 +642,8 @@ public:
 	virtual void sky_set_mode(RID p_sky, RSE::SkyMode p_mode) = 0;
 	virtual void sky_set_material(RID p_sky, RID p_material) = 0;
 	virtual Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) = 0;
+	virtual RID sky_get_radiance_rd_texture(RID p_sky) const = 0;
+	virtual RID get_environment_brdf_rd_texture() const = 0;
 
 	/* COMPOSITOR EFFECTS API */
 
@@ -691,6 +695,8 @@ public:
 	virtual void environment_set_ssil_quality(RSE::EnvironmentSSILQuality p_quality, bool p_half_size, float p_adaptive_target, int p_blur_passes, float p_fadeout_from, float p_fadeout_to) = 0;
 
 	virtual void environment_set_sdfgi(RID p_env, bool p_enable, int p_cascades, float p_min_cell_size, RSE::EnvironmentSDFGIYScale p_y_scale, bool p_use_occlusion, float p_bounce_feedback, bool p_read_sky, float p_energy, float p_normal_bias, float p_probe_bias) = 0;
+
+	virtual void environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters) = 0;
 
 	virtual void environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount p_ray_count) = 0;
 
@@ -994,8 +1000,7 @@ public:
 	virtual String get_video_adapter_api_version() const = 0;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) = 0;
-	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile() = 0;
-	virtual uint64_t get_frame_profile_frame() = 0;
+	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile(uint64_t &r_frame) = 0;
 
 	virtual double get_frame_setup_time_cpu() const = 0;
 

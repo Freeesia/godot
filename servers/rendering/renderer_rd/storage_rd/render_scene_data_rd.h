@@ -60,6 +60,7 @@ public:
 
 	Transform3D prev_cam_transform;
 	Projection prev_cam_projection;
+	bool reset_history = false; // Set on camera cuts. Effects that accumulate over frames must not use their history.
 	Vector2 prev_taa_jitter;
 	Projection prev_view_projection[RendererSceneRender::MAX_RENDER_VIEWS];
 
@@ -112,6 +113,7 @@ private:
 		SCENE_DATA_FLAGS_USE_UV2_MATERIAL = 1 << 6,
 		SCENE_DATA_FLAGS_USE_PANCAKE_SHADOWS = 1 << 7,
 		SCENE_DATA_FLAGS_IN_SHADOW_PASS = 1 << 8, // Only used by Forward+ renderer.
+		SCENE_DATA_FLAGS_USE_IRRADIANCE_PROBES = 1 << 9,
 		SCENE_DATA_FLAGS_MAX
 	};
 

@@ -30,7 +30,9 @@
 
 #include "rendering_server_default.h"
 
+#include "core/config/engine.h"
 #include "core/object/callable_mp.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
 #include "servers/display/display_server.h"
@@ -73,7 +75,27 @@ void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_call
 	frame_drawn_callbacks.push_back(p_callable);
 }
 
-void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+uint64_t RenderingServerDefault::_get_gpu_wait_time_usec() {
+#ifdef RD_ENABLED
+	if (RenderingDevice::get_singleton()) {
+		return RenderingDevice::get_singleton()->get_gpu_wait_time_usec();
+	}
+#endif // RD_ENABLED
+	return 0;
+}
+
+void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step, FrameTimings p_timings) {
+	if (!create_thread) {
+		render_begin_usec = OS::get_singleton()->get_ticks_usec();
+		render_begin_gpu_wait_usec = _get_gpu_wait_time_usec();
+	}
+
+#ifdef RD_ENABLED
+	if (RenderingDevice::get_singleton()) {
+		RenderingDevice::get_singleton()->set_captured_timestamps_frame(p_timings.frame);
+	}
+#endif // RD_ENABLED
+
 	GodotProfileZoneGroupedFirst(_profile_zone, "rasterizer->begin_frame");
 	RSG::rasterizer->begin_frame(frame_step);
 
@@ -126,6 +148,14 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 	RSG::canvas->update_visibility_notifiers();
 	RSG::scene->update_visibility_notifiers();
 
+	// In separate thread mode, whatever runs from here on counts for the next frame.
+	const uint64_t render_end_usec = OS::get_singleton()->get_ticks_usec();
+	const uint64_t gpu_wait_usec = _get_gpu_wait_time_usec();
+	p_timings.gpu_wait_usec = gpu_wait_usec - render_begin_gpu_wait_usec;
+	p_timings.cpu_usec = render_end_usec - render_begin_usec - p_timings.gpu_wait_usec;
+	render_begin_usec = render_end_usec;
+	render_begin_gpu_wait_usec = gpu_wait_usec;
+
 	GodotProfileZoneGrouped(_profile_zone, "post_draw_steps");
 	if (create_thread) {
 		callable_mp(this, &RenderingServerDefault::_run_post_draw_steps).call_deferred();
@@ -133,12 +163,11 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 		_run_post_draw_steps();
 	}
 
+	p_timings.gpu_frame = RSG::utilities->get_captured_timestamps_frame();
+	Vector<RenderingServerTypes::FrameProfileArea> new_profile;
 	if (RSG::utilities->get_captured_timestamps_count()) {
 		GodotProfileZoneGrouped(_profile_zone, "frame_profile");
-		Vector<RenderingServerTypes::FrameProfileArea> new_profile;
-		if (RSG::utilities->capturing_timestamps) {
-			new_profile.resize(RSG::utilities->get_captured_timestamps_count());
-		}
+		new_profile.resize(RSG::utilities->get_captured_timestamps_count());
 
 		uint64_t base_cpu = RSG::utilities->get_captured_timestamp_cpu_time(0);
 		uint64_t base_gpu = RSG::utilities->get_captured_timestamp_gpu_time(0);
@@ -152,17 +181,18 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 				RSG::viewport->handle_timestamp(name, time_cpu, time_gpu);
 			}
 
-			if (RSG::utilities->capturing_timestamps) {
-				new_profile.write[i].gpu_msec = double((time_gpu - base_gpu) / 1000) / 1000.0;
-				new_profile.write[i].cpu_msec = double(time_cpu - base_cpu) / 1000.0;
-				new_profile.write[i].name = RSG::utilities->get_captured_timestamp_name(i);
-			}
+			new_profile.write[i].gpu_msec = double((time_gpu - base_gpu) / 1000) / 1000.0;
+			new_profile.write[i].cpu_msec = double(time_cpu - base_cpu) / 1000.0;
+			new_profile.write[i].name = name;
+			p_timings.gpu_usec = (time_gpu - base_gpu) / 1000;
 		}
-
-		frame_profile = new_profile;
 	}
 
-	frame_profile_frame = RSG::utilities->get_captured_timestamps_frame();
+	{
+		MutexLock lock(frame_profile_mutex);
+		frame_timings = p_timings;
+		frame_profile = new_profile;
+	}
 
 	if (print_gpu_profile) {
 		GodotProfileZoneGrouped(_profile_zone, "gpu_profile");
@@ -277,11 +307,9 @@ void RenderingServerDefault::init() {
 	if (create_thread) {
 		print_verbose("RenderingServerWrapMT: Starting render thread");
 		DisplayServer::get_singleton()->release_rendering_thread();
-		WorkerThreadPool::TaskID tid = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &RenderingServerDefault::_thread_loop), true, "Rendering Server pump task", true);
-		command_queue.set_pump_task_id(tid);
-		command_queue.push(this, &RenderingServerDefault::_assign_mt_ids, tid);
+		command_queue.enable_waiting_for_commands();
+		render_thread.start(_thread_loop, this);
 		command_queue.push_and_sync(this, &RenderingServerDefault::_init);
-		DEV_ASSERT(server_task_id == tid);
 	} else {
 		server_thread = Thread::MAIN_ID;
 		_init();
@@ -292,11 +320,17 @@ void RenderingServerDefault::finish() {
 	if (create_thread) {
 		command_queue.push(this, &RenderingServerDefault::_finish);
 		command_queue.push(this, &RenderingServerDefault::_thread_exit);
-		if (server_task_id != WorkerThreadPool::INVALID_TASK_ID) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(server_task_id);
-			server_task_id = WorkerThreadPool::INVALID_TASK_ID;
-		}
+		render_thread.wait_to_finish();
 		server_thread = Thread::MAIN_ID;
+
+#ifdef RD_ENABLED
+		RenderingDevice *rd = RenderingDevice::get_singleton();
+		if (rd) {
+			// The render thread has exited(see the wait above) so the main thread needs to take
+			// over ownership of the render device.
+			rd->make_current();
+		}
+#endif // RD_ENABLED
 	} else {
 		_finish();
 	}
@@ -322,6 +356,28 @@ uint64_t RenderingServerDefault::get_rendering_info(RSE::RenderingInfo p_info) {
 	} else if (p_info == RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION) {
 		return RSG::canvas_render->get_pipeline_compilations(RSE::PIPELINE_SOURCE_SPECIALIZATION) + RSG::scene->get_pipeline_compilations(RSE::PIPELINE_SOURCE_SPECIALIZATION);
 	}
+
+	if (p_info >= RSE::RENDERING_INFO_RENDER_FRAME && p_info <= RSE::RENDERING_INFO_GPU_TIME) {
+		MutexLock lock(frame_profile_mutex);
+		switch (p_info) {
+			case RSE::RENDERING_INFO_RENDER_FRAME:
+				return frame_timings.frame;
+			case RSE::RENDERING_INFO_RENDER_CPU_TIME:
+				return frame_timings.cpu_usec;
+			case RSE::RENDERING_INFO_RENDER_GPU_WAIT_TIME:
+				return frame_timings.gpu_wait_usec;
+			case RSE::RENDERING_INFO_SYNC_WAIT_TIME:
+				return frame_timings.sync_wait_usec;
+			case RSE::RENDERING_INFO_MAIN_THREAD_SYNCS:
+				return frame_timings.main_thread_syncs;
+			case RSE::RENDERING_INFO_OTHER_THREAD_SYNCS:
+				return frame_timings.other_thread_syncs;
+			case RSE::RENDERING_INFO_GPU_FRAME:
+				return frame_timings.gpu_frame;
+			default:
+				return frame_timings.gpu_usec;
+		}
+	}
 	return RSG::utilities->get_rendering_info(p_info);
 }
 
@@ -330,14 +386,20 @@ RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type(
 }
 
 void RenderingServerDefault::set_frame_profiling_enabled(bool p_enable) {
+	if (Thread::get_caller_id() != server_thread) {
+		command_queue.push(this, &RenderingServerDefault::_set_frame_profiling_enabled, p_enable);
+	} else {
+		_set_frame_profiling_enabled(p_enable);
+	}
+}
+
+void RenderingServerDefault::_set_frame_profiling_enabled(bool p_enable) {
 	RSG::utilities->capturing_timestamps = p_enable;
 }
 
-uint64_t RenderingServerDefault::get_frame_profile_frame() {
-	return frame_profile_frame;
-}
-
-Vector<RenderingServerTypes::FrameProfileArea> RenderingServerDefault::get_frame_profile() {
+Vector<RenderingServerTypes::FrameProfileArea> RenderingServerDefault::get_frame_profile(uint64_t &r_frame) {
+	MutexLock lock(frame_profile_mutex);
+	r_frame = frame_timings.gpu_frame;
 	return frame_profile;
 }
 
@@ -397,9 +459,14 @@ Size2i RenderingServerDefault::get_maximum_viewport_size() const {
 	}
 }
 
-void RenderingServerDefault::_assign_mt_ids(WorkerThreadPool::TaskID p_pump_task_id) {
+void RenderingServerDefault::_thread_exit() {
+	exit = true;
+}
+
+void RenderingServerDefault::_thread_loop() {
+	Thread::set_name("Render Thread");
+
 	server_thread = Thread::get_caller_id();
-	server_task_id = p_pump_task_id;
 
 #ifdef RD_ENABLED
 	RenderingDevice *rd = RenderingDevice::get_singleton();
@@ -408,21 +475,23 @@ void RenderingServerDefault::_assign_mt_ids(WorkerThreadPool::TaskID p_pump_task
 		rd->make_current();
 	}
 #endif // RD_ENABLED
-}
 
-void RenderingServerDefault::_thread_exit() {
-	exit = true;
-}
-
-void RenderingServerDefault::_thread_loop() {
 	DisplayServer::get_singleton()->gl_window_make_current(DisplayServerEnums::MAIN_WINDOW_ID); // Move GL to this thread.
 
+	render_begin_usec = OS::get_singleton()->get_ticks_usec();
 	while (!exit) {
-		WorkerThreadPool::get_singleton()->yield();
+		const uint64_t idle_begin_usec = OS::get_singleton()->get_ticks_usec();
+		command_queue.wait_for_commands();
+		render_begin_usec += OS::get_singleton()->get_ticks_usec() - idle_begin_usec;
+		ScriptServer::thread_enter();
 		command_queue.flush_all();
 	}
 
 	DisplayServer::get_singleton()->release_rendering_thread();
+}
+
+void RenderingServerDefault::_thread_loop(void *p_user) {
+	((RenderingServerDefault *)p_user)->_thread_loop();
 }
 
 /* INTERPOLATION */
@@ -436,7 +505,11 @@ void RenderingServerDefault::set_physics_interpolation_enabled(bool p_enabled) {
 
 void RenderingServerDefault::sync() {
 	if (create_thread) {
+		const uint64_t begin_usec = OS::get_singleton()->get_ticks_usec();
 		command_queue.sync();
+		if (Thread::is_main_thread()) {
+			sync_wait_usec += OS::get_singleton()->get_ticks_usec() - begin_usec;
+		}
 	} else {
 		command_queue.flush_all(); // Flush all pending from other threads.
 	}
@@ -447,19 +520,44 @@ void RenderingServerDefault::draw(bool p_present, double frame_step) {
 	// Needs to be done before changes is reset to 0, to not force the editor to redraw.
 	RS::get_singleton()->emit_signal(SNAME("frame_pre_draw"));
 	changes = 0;
+
+	FrameTimings timings;
+	timings.frame = Engine::get_singleton()->get_frames_drawn();
+	timings.sync_wait_usec = sync_wait_usec;
+	timings.main_thread_syncs = main_thread_syncs;
+	timings.other_thread_syncs = other_thread_syncs.exchange(0);
+	sync_wait_usec = 0;
+	main_thread_syncs = 0;
+
 	if (create_thread) {
-		command_queue.push(this, &RenderingServerDefault::_draw, p_present, frame_step);
+		command_queue.push(this, &RenderingServerDefault::_draw, p_present, frame_step, timings);
 	} else {
-		_draw(p_present, frame_step);
+		_draw(p_present, frame_step, timings);
 	}
 }
 
 void RenderingServerDefault::tick() {
+	if (Thread::get_caller_id() != server_thread) {
+		command_queue.push(this, &RenderingServerDefault::_tick);
+	} else {
+		_tick();
+	}
+}
+
+void RenderingServerDefault::_tick() {
 	RSG::canvas->tick();
 	RSG::scene->tick();
 }
 
 void RenderingServerDefault::pre_draw(bool p_will_draw) {
+	if (Thread::get_caller_id() != server_thread) {
+		command_queue.push(this, &RenderingServerDefault::_pre_draw, p_will_draw);
+	} else {
+		_pre_draw(p_will_draw);
+	}
+}
+
+void RenderingServerDefault::_pre_draw(bool p_will_draw) {
 	RSG::scene->pre_draw(p_will_draw);
 }
 

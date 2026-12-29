@@ -81,6 +81,8 @@ public:
 	virtual void sky_set_mode(RID p_sky, RSE::SkyMode p_samples) = 0;
 	virtual void sky_set_material(RID p_sky, RID p_material) = 0;
 	virtual Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) = 0;
+	virtual RID sky_get_radiance_rd_texture(RID p_sky) const = 0;
+	virtual RID get_environment_brdf_rd_texture() const = 0;
 
 	/* COMPOSITOR EFFECT API */
 
@@ -245,6 +247,10 @@ public:
 	float environment_get_sdfgi_bounce_feedback(RID p_env) const;
 	bool environment_get_sdfgi_read_sky_light(RID p_env) const;
 	float environment_get_sdfgi_energy(RID p_env) const;
+
+	// Irradiance probes
+	void environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters);
+	const RendererEnvironmentStorage::IrradianceProbes &environment_get_irradiance_probes(RID p_env) const;
 	float environment_get_sdfgi_normal_bias(RID p_env) const;
 	float environment_get_sdfgi_probe_bias(RID p_env) const;
 	RSE::EnvironmentSDFGIYScale environment_get_sdfgi_y_scale(RID p_env) const;
@@ -317,6 +323,7 @@ public:
 		Projection view_projection[RendererSceneRender::MAX_RENDER_VIEWS];
 		Vector2 taa_jitter;
 		float taa_frame_count = 0.0f;
+		bool reset_history = false;
 
 		void set_camera(const Transform3D p_transform, const Projection p_projection, bool p_is_orthogonal, bool p_vaspect, const Vector2 &p_taa_jitter = Vector2(), float p_taa_frame_count = 0.0f, uint32_t p_visible_layers = 0xFFFFFFFF);
 		void set_multiview_camera(const Transform3D &p_transform, const LocalVector<Transform3D> &p_offsets, const LocalVector<Projection> &p_projection, bool p_is_orthogonal, bool p_vaspect, uint32_t p_visible_layers = 0xFFFFFFFF);

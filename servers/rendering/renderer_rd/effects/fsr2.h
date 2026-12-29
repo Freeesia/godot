@@ -52,6 +52,9 @@
 #define FSR2_MAX_BUFFERED_DESCRIPTORS (FFX_FSR2_PASS_COUNT * FSR2_MAX_QUEUED_FRAMES)
 #define FSR2_UBO_RING_BUFFER_SIZE (FSR2_MAX_BUFFERED_DESCRIPTORS * FSR2_MAX_UNIFORM_BUFFERS)
 
+#define RB_SCOPE_FSR2 SNAME("fsr2")
+#define RB_TEX_COMPOSITION SNAME("composition")
+
 namespace RendererRD {
 class FSR2Context {
 public:
@@ -160,6 +163,7 @@ public:
 		RID depth;
 		RID velocity;
 		RID reactive;
+		RID composition;
 		RID exposure;
 		RID output;
 		float z_near = 0.0f;

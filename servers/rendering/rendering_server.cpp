@@ -58,6 +58,20 @@ RenderingServer *RenderingServer::create() {
 	return nullptr;
 }
 
+Dictionary RenderingServer::_get_frame_profile_bind() {
+	uint64_t frame = 0;
+	const Vector<RenderingServerTypes::FrameProfileArea> areas = get_frame_profile(frame);
+	PackedStringArray names;
+	PackedFloat64Array gpu_msec;
+	PackedFloat64Array cpu_msec;
+	for (const RenderingServerTypes::FrameProfileArea &area : areas) {
+		names.push_back(area.name);
+		gpu_msec.push_back(area.gpu_msec);
+		cpu_msec.push_back(area.cpu_msec);
+	}
+	return Dictionary({ { "frame", frame }, { "names", names }, { "gpu_msec", gpu_msec }, { "cpu_msec", cpu_msec } });
+}
+
 Array RenderingServer::_texture_debug_usage_bind() {
 	List<RenderingServerTypes::TextureInfo> list;
 	texture_debug_usage(&list);
@@ -2912,6 +2926,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("viewport_set_use_hdr_2d", "viewport", "enabled"), &RenderingServer::viewport_set_use_hdr_2d);
 	ClassDB::bind_method(D_METHOD("viewport_set_screen_space_aa", "viewport", "mode"), &RenderingServer::viewport_set_screen_space_aa);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_taa", "viewport", "enable"), &RenderingServer::viewport_set_use_taa);
+	ClassDB::bind_method(D_METHOD("viewport_reset_history", "viewport"), &RenderingServer::viewport_reset_history);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_debanding", "viewport", "enable"), &RenderingServer::viewport_set_use_debanding);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_occlusion_culling", "viewport", "enable"), &RenderingServer::viewport_set_use_occlusion_culling);
 	ClassDB::bind_method(D_METHOD("viewport_set_occlusion_rays_per_thread", "rays_per_thread"), &RenderingServer::viewport_set_occlusion_rays_per_thread);
@@ -3040,6 +3055,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("sky_set_mode", "sky", "mode"), &RenderingServer::sky_set_mode);
 	ClassDB::bind_method(D_METHOD("sky_set_material", "sky", "material"), &RenderingServer::sky_set_material);
 	ClassDB::bind_method(D_METHOD("sky_bake_panorama", "sky", "energy", "bake_irradiance", "size"), &RenderingServer::sky_bake_panorama);
+	ClassDB::bind_method(D_METHOD("sky_get_radiance_rd_texture", "sky"), &RenderingServer::sky_get_radiance_rd_texture);
+	ClassDB::bind_method(D_METHOD("get_environment_brdf_rd_texture"), &RenderingServer::get_environment_brdf_rd_texture);
 
 	BIND_ENUM_CONSTANT(RSE::SKY_MODE_AUTOMATIC);
 	BIND_ENUM_CONSTANT(RSE::SKY_MODE_QUALITY);
@@ -3058,6 +3075,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_MOTION_VECTORS);
 	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_ROUGHNESS);
 	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_FLAG_NEEDS_SEPARATE_SPECULAR);
+	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_FLAG_DEFERS_AMBIENT_LIGHT);
 
 	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE);
 	BIND_ENUM_CONSTANT(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE);
@@ -3099,6 +3117,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("environment_set_ssr_half_size", "half_size"), &RenderingServer::environment_set_ssr_half_size);
 	ClassDB::bind_method(D_METHOD("environment_set_ssr_roughness_quality", "quality"), &RenderingServer::environment_set_ssr_roughness_quality);
 	ClassDB::bind_method(D_METHOD("environment_set_ssao_quality", "quality", "half_size", "adaptive_target", "blur_passes", "fadeout_from", "fadeout_to"), &RenderingServer::environment_set_ssao_quality);
+	ClassDB::bind_method(D_METHOD("environment_set_irradiance_probes", "env", "irradiance", "distance", "parameters"), &RenderingServer::environment_set_irradiance_probes);
 	ClassDB::bind_method(D_METHOD("environment_set_ssil_quality", "quality", "half_size", "adaptive_target", "blur_passes", "fadeout_from", "fadeout_to"), &RenderingServer::environment_set_ssil_quality);
 	ClassDB::bind_method(D_METHOD("environment_set_sdfgi_ray_count", "ray_count"), &RenderingServer::environment_set_sdfgi_ray_count);
 	ClassDB::bind_method(D_METHOD("environment_set_sdfgi_frames_to_converge", "frames"), &RenderingServer::environment_set_sdfgi_frames_to_converge);
@@ -3552,6 +3571,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_render_loop_enabled", "enabled"), &RenderingServer::set_render_loop_enabled);
 
 	ClassDB::bind_method(D_METHOD("get_frame_setup_time_cpu"), &RenderingServer::get_frame_setup_time_cpu);
+	ClassDB::bind_method(D_METHOD("set_frame_profiling_enabled", "enable"), &RenderingServer::set_frame_profiling_enabled);
+	ClassDB::bind_method(D_METHOD("get_frame_profile"), &RenderingServer::_get_frame_profile_bind);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_loop_enabled"), "set_render_loop_enabled", "is_render_loop_enabled");
 
@@ -3566,6 +3587,14 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_FRAME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_CPU_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_RENDER_GPU_WAIT_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_SYNC_WAIT_TIME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_MAIN_THREAD_SYNCS);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_OTHER_THREAD_SYNCS);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_GPU_FRAME);
+	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_GPU_TIME);
 
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_CANVAS);
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_MESH);

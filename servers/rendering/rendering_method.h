@@ -140,6 +140,8 @@ public:
 	virtual void sky_set_mode(RID p_sky, RSE::SkyMode p_samples) = 0;
 	virtual void sky_set_material(RID p_sky, RID p_material) = 0;
 	virtual Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) = 0;
+	virtual RID sky_get_radiance_rd_texture(RID p_sky) const = 0;
+	virtual RID get_environment_brdf_rd_texture() const = 0;
 
 	/* COMPOSITOR EFFECT API */
 
@@ -310,6 +312,8 @@ public:
 	virtual float environment_get_sdfgi_bounce_feedback(RID p_env) const = 0;
 	virtual bool environment_get_sdfgi_read_sky_light(RID p_env) const = 0;
 	virtual float environment_get_sdfgi_energy(RID p_env) const = 0;
+
+	virtual void environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters) = 0;
 	virtual float environment_get_sdfgi_normal_bias(RID p_env) const = 0;
 	virtual float environment_get_sdfgi_probe_bias(RID p_env) const = 0;
 	virtual RSE::EnvironmentSDFGIYScale environment_get_sdfgi_y_scale(RID p_env) const = 0;

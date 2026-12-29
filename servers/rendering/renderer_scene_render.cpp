@@ -572,6 +572,16 @@ float RendererSceneRender::environment_get_sdfgi_energy(RID p_env) const {
 	return environment_storage.environment_get_sdfgi_energy(p_env);
 }
 
+// Irradiance probes
+
+void RendererSceneRender::environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters) {
+	environment_storage.environment_set_irradiance_probes(p_env, p_irradiance, p_distance, p_parameters);
+}
+
+const RendererEnvironmentStorage::IrradianceProbes &RendererSceneRender::environment_get_irradiance_probes(RID p_env) const {
+	return environment_storage.environment_get_irradiance_probes(p_env);
+}
+
 float RendererSceneRender::environment_get_sdfgi_normal_bias(RID p_env) const {
 	return environment_storage.environment_get_sdfgi_normal_bias(p_env);
 }

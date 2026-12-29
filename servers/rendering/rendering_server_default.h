@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/object/worker_thread_pool.h"
 #include "core/os/thread.h"
 #include "core/templates/command_queue_mt.h"
 #include "core/templates/hash_map.h"
@@ -66,8 +65,31 @@ class RenderingServerDefault : public RenderingServer {
 
 	static void _changes_changed() {}
 
-	uint64_t frame_profile_frame = 0;
+	struct FrameTimings {
+		uint64_t frame = 0;
+		uint64_t cpu_usec = 0;
+		uint64_t gpu_wait_usec = 0;
+		uint64_t sync_wait_usec = 0;
+		uint32_t main_thread_syncs = 0;
+		uint32_t other_thread_syncs = 0;
+		uint64_t gpu_frame = 0;
+		uint64_t gpu_usec = 0;
+	};
+
+	// Written by the render thread, read from any thread.
+	Mutex frame_profile_mutex;
+	FrameTimings frame_timings;
 	Vector<RenderingServerTypes::FrameProfileArea> frame_profile;
+
+	// Main thread only.
+	uint64_t sync_wait_usec = 0;
+	mutable uint32_t main_thread_syncs = 0;
+
+	mutable std::atomic<uint32_t> other_thread_syncs{ 0 };
+
+	// Render thread only.
+	uint64_t render_begin_usec = 0;
+	uint64_t render_begin_gpu_wait_usec = 0;
 
 	double frame_setup_time = 0;
 
@@ -80,15 +102,28 @@ class RenderingServerDefault : public RenderingServer {
 	mutable CommandQueueMT command_queue;
 
 	Thread::ID server_thread = Thread::MAIN_ID;
-	WorkerThreadPool::TaskID server_task_id = WorkerThreadPool::INVALID_TASK_ID;
+	Thread render_thread;
 	bool exit = false;
 	bool create_thread = false;
 
-	void _assign_mt_ids(WorkerThreadPool::TaskID p_pump_task_id);
 	void _thread_exit();
 	void _thread_loop();
+	static void _thread_loop(void *p_user);
 
-	void _draw(bool p_swap_buffers, double frame_step);
+	void _draw(bool p_swap_buffers, double frame_step, FrameTimings p_timings);
+	void _set_frame_profiling_enabled(bool p_enable);
+	static uint64_t _get_gpu_wait_time_usec();
+
+	_FORCE_INLINE_ void _count_sync() const {
+		if (Thread::is_main_thread()) {
+			main_thread_syncs++;
+		} else {
+			other_thread_syncs++;
+		}
+	}
+
+	void _tick();
+	void _pre_draw(bool p_will_draw);
 	void _run_post_draw_steps();
 	void _init();
 	void _finish();
@@ -119,9 +154,11 @@ public:
 #define ASYNC_COND_PUSH_AND_SYNC (Thread::get_caller_id() != server_thread)
 
 #ifdef DEBUG_SYNC
-#define SYNC_DEBUG print_line("sync on: " + String(__FUNCTION__));
+#define SYNC_DEBUG \
+	_count_sync(); \
+	print_line("sync on: " + String(__FUNCTION__));
 #else
-#define SYNC_DEBUG
+#define SYNC_DEBUG _count_sync();
 #endif
 
 #ifdef DEBUG_ENABLED
@@ -224,7 +261,21 @@ public:
 	}
 
 	//these go through command queue if they are in another thread
-	FUNC3(texture_2d_update, RID, const Ref<Image> &, int)
+	virtual void texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) override {
+		WRITE_ACTION
+		if (ASYNC_COND_PUSH) {
+			// A retained Image can still be edited by its caller (for example a
+			// font atlas). Queue a value snapshot, with copy-on-write pixel data.
+			Ref<Image> snapshot;
+			if (p_image.is_valid()) {
+				snapshot = p_image->duplicate();
+			}
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::texture_2d_update, p_texture, snapshot, p_layer);
+		} else {
+			command_queue.flush_if_pending();
+			RSG::texture_storage->texture_2d_update(p_texture, p_image, p_layer);
+		}
+	}
 	FUNC2(texture_3d_update, RID, const Vector<Ref<Image>> &)
 	FUNC4(texture_external_update, RID, int, int, uint64_t)
 	FUNC2(texture_proxy_update, RID, RID)
@@ -801,6 +852,7 @@ public:
 	FUNC2(viewport_set_msaa_3d, RID, RSE::ViewportMSAA)
 	FUNC2(viewport_set_screen_space_aa, RID, RSE::ViewportScreenSpaceAA)
 	FUNC2(viewport_set_use_taa, RID, bool)
+	FUNC1(viewport_reset_history, RID)
 	FUNC2(viewport_set_use_debanding, RID, bool)
 	FUNC2(viewport_set_force_motion_vectors, RID, bool)
 	FUNC2(viewport_set_use_occlusion_culling, RID, bool)
@@ -852,6 +904,8 @@ public:
 	FUNC2(sky_set_mode, RID, RSE::SkyMode)
 	FUNC2(sky_set_material, RID, RID)
 	FUNC4R(Ref<Image>, sky_bake_panorama, RID, float, bool, const Size2i &)
+	FUNC1RC(RID, sky_get_radiance_rd_texture, RID)
+	FUNC0RC(RID, get_environment_brdf_rd_texture)
 
 	/* ENVIRONMENT */
 
@@ -874,6 +928,7 @@ public:
 
 	FUNC10(environment_set_ssao, RID, bool, float, float, float, float, float, float, float, float)
 	FUNC6(environment_set_ssao_quality, RSE::EnvironmentSSAOQuality, bool, float, int, float, float)
+	FUNC4(environment_set_irradiance_probes, RID, RID, RID, RID)
 
 	FUNC6(environment_set_ssil, RID, bool, float, float, float, float)
 	FUNC6(environment_set_ssil_quality, RSE::EnvironmentSSILQuality, bool, float, int, float, float)
@@ -1190,8 +1245,7 @@ public:
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const override;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) override;
-	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile() override;
-	virtual uint64_t get_frame_profile_frame() override;
+	virtual Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile(uint64_t &r_frame) override;
 
 	virtual RID get_test_cube() override;
 

@@ -1193,6 +1193,8 @@ public:
 	PASS2(sky_set_mode, RID, RSE::SkyMode)
 	PASS2(sky_set_material, RID, RID)
 	PASS4R(Ref<Image>, sky_bake_panorama, RID, float, bool, const Size2i &)
+	PASS1RC(RID, sky_get_radiance_rd_texture, RID)
+	PASS0RC(RID, get_environment_brdf_rd_texture)
 
 	// Compositor effect
 
@@ -1360,6 +1362,8 @@ public:
 	PASS1RC(float, environment_get_sdfgi_bounce_feedback, RID)
 	PASS1RC(bool, environment_get_sdfgi_read_sky_light, RID)
 	PASS1RC(float, environment_get_sdfgi_energy, RID)
+
+	PASS4(environment_set_irradiance_probes, RID, RID, RID, RID)
 	PASS1RC(float, environment_get_sdfgi_normal_bias, RID)
 	PASS1RC(float, environment_get_sdfgi_probe_bias, RID)
 	PASS1RC(RSE::EnvironmentSDFGIYScale, environment_get_sdfgi_y_scale, RID)

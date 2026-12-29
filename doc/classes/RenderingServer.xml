@@ -1408,6 +1408,19 @@
 				Configures glow for the specified environment RID. See [code]glow_*[/code] properties in [Environment] for more information.
 			</description>
 		</method>
+		<method name="environment_set_irradiance_probes">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="irradiance" type="RID" />
+			<param index="2" name="distance" type="RID" />
+			<param index="3" name="parameters" type="RID" />
+			<description>
+				Makes materials that calculate ambient light themselves read it from irradiance probes around the camera instead of the sky. Outside the range of the probes, the sky is used as usual. Reflections of the sky are darkened by as much as the probes are darker than the sky. Pass empty [RID]s to stop using the probes; this must be done before the resources are freed. Only supported with the Forward+ rendering method.
+				[param irradiance] and [param distance] are [RenderingDevice] 2D array textures. The probes are placed on multiples of the spacing of their cascade, in a grid of 24×12×24 probes that wraps around. The layer is [code]cascade * 12 + y[/code], and each probe is a tile of 8×8 pixels at [code](x, z) * 8[/code]: a 6×6 octahedral map with a border of one pixel. [code]x[/code], [code]y[/code] and [code]z[/code] are the probe position divided by the spacing, modulo the grid size.
+				The RGB channels of [param irradiance] store the irradiance divided by π. The alpha channel stores which lap of the grid the probe belongs to, as [code]((lap_x &amp; 15) | (lap_z &amp; 15) &lt;&lt; 4 | (lap_y &amp; 3) &lt;&lt; 8) + 1[/code], where a lap is the probe position divided by the spacing and the grid size, rounded down. The value is negated for probes inside geometry, which are ignored. Probes with any other value are treated as not available yet. The red and green channels of [param distance] store the mean distance and the mean squared distance to the surfaces around the probe.
+				[param parameters] is a uniform buffer with 8 floats: the center of the grids (3 floats), the number of cascades (up to 4), and the spacing of each cascade from the finest to the coarsest.
+			</description>
+		</method>
 		<method name="environment_set_sdfgi">
 			<return type="void" />
 			<param index="0" name="env" type="RID" />
@@ -1661,6 +1674,22 @@
 			<return type="Color" />
 			<description>
 				Returns the default clear color which is used when a specific clear color has not been selected. See also [method set_default_clear_color].
+			</description>
+		</method>
+		<method name="get_environment_brdf_rd_texture" qualifiers="const">
+			<return type="RID" />
+			<description>
+				Returns the [RenderingDevice] texture with the integrated BRDF that Forward+ uses for environment reflections. The horizontal axis is the dot product of the normal and the view direction, and the vertical axis is one minus the roughness. Red is the weight of the reflectance at grazing angles, and green is the sum of all weights. Returns an invalid RID with the other rendering methods.
+			</description>
+		</method>
+		<method name="get_frame_profile">
+			<return type="Dictionary" />
+			<description>
+				Returns the timestamps captured during the last frame whose GPU results are available, without waiting for the render thread. All passes are captured while [method set_frame_profiling_enabled] is enabled; otherwise, only the viewports with [method viewport_set_measure_render_time] enabled are. The dictionary has the following keys:
+				- [code]frame[/code]: The value of [method Engine.get_frames_drawn] when the frame was drawn. When using the Compatibility renderer, this does not match the measured frame.
+				- [code]names[/code]: A [PackedStringArray] with the name of each timestamp. Names starting with [code]&gt;[/code] and [code]&lt;[/code] open and close a group.
+				- [code]gpu_msec[/code]: A [PackedFloat64Array] with the GPU time of each timestamp in milliseconds, relative to the first one. A pass lasts until the next timestamp.
+				- [code]cpu_msec[/code]: The same as [code]gpu_msec[/code], for the CPU time at which each pass was recorded.
 			</description>
 		</method>
 		<method name="get_frame_setup_time_cpu" qualifiers="const">
@@ -3669,6 +3698,14 @@
 				Sets the default clear color which is used when a specific clear color has not been selected. See also [method get_default_clear_color].
 			</description>
 		</method>
+		<method name="set_frame_profiling_enabled">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				If [param enable] is [code]true[/code], captures a timestamp for every rendering pass. See [method get_frame_profile].
+				[b]Note:[/b] Rendering commands can't be reordered across timestamps, so this can change the time taken by the frame.
+			</description>
+		</method>
 		<method name="shader_create">
 			<return type="RID" />
 			<description>
@@ -3811,6 +3848,13 @@
 			<description>
 				Creates an empty sky and adds it to the RenderingServer. It can be accessed with the RID that is returned. This RID will be used in all [code]sky_*[/code] RenderingServer functions.
 				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
+			</description>
+		</method>
+		<method name="sky_get_radiance_rd_texture" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="sky" type="RID" />
+			<description>
+				Returns the [RenderingDevice] texture with the radiance of the sky, in octahedral projection with a border. Returns an invalid RID when the sky has not been drawn yet, or with the Compatibility renderer. The texture is replaced when the sky's mode or radiance size changes.
 			</description>
 		</method>
 		<method name="sky_set_material">
@@ -4241,6 +4285,13 @@
 				Use [method call_on_render_thread] to create a separate [param texture] on the global [RenderingDevice] as a single-sample 2D [constant RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM] color attachment. Keep it alive until [param callback] runs. The caller owns and frees the texture.
 				[param callback] runs without arguments on the render thread after recording the copy, before GPU completion. For asynchronous readback, include [constant RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT] and call [method RenderingDevice.texture_get_data_async] from the callback.
 				Returns [constant @GlobalScope.ERR_UNAVAILABLE] without a rendering device, [constant @GlobalScope.ERR_BUSY] if a request is pending, or [constant @GlobalScope.OK] on success.
+			</description>
+		</method>
+		<method name="viewport_reset_history">
+			<return type="void" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Makes the next frame of the specified viewport ignore the previous frames in temporal antialiasing and in FSR 2 and MetalFX Temporal upscaling, and treat the camera as if it had not moved. Call this when the camera jumps to another place, so that the image of the previous place does not remain. This is done automatically when another camera becomes current.
 			</description>
 		</method>
 		<method name="viewport_set_active">
@@ -5751,6 +5802,9 @@
 		<constant name="COMPOSITOR_EFFECT_FLAG_NEEDS_SEPARATE_SPECULAR" value="16" enum="CompositorEffectFlags">
 			The rendering effect requires specular data to be separated out (Forward+ only).
 		</constant>
+		<constant name="COMPOSITOR_EFFECT_FLAG_DEFERS_AMBIENT_LIGHT" value="32" enum="CompositorEffectFlags">
+			The rendering effect adds ambient light and reflections to opaque materials (Forward+ only). See [member CompositorEffect.defers_ambient_light].
+		</constant>
 		<constant name="COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE" value="0" enum="CompositorEffectCallbackType">
 			The callback is called before our opaque rendering pass, but after depth prepass (if applicable).
 		</constant>
@@ -5966,7 +6020,7 @@
 			Represents the size of the [enum EnvironmentSDFGIFramesToUpdateLight] enum.
 		</constant>
 		<constant name="SUB_SURFACE_SCATTERING_QUALITY_DISABLED" value="0" enum="SubSurfaceScatteringQuality">
-			Disables subsurface scattering entirely, even on materials that have [member BaseMaterial3D.subsurf_scatter_enabled] set to [code]true[/code]. This has the lowest GPU requirements.
+			Disables subsurface scattering entirely, even on materials that have [member BaseMaterial3D.subsurf_scatter_enabled] set to [code]true[/code]. Materials that have [member BaseMaterial3D.subsurf_scatter_skin_mode] set to [code]true[/code] approximate the effect while computing direct light instead. This has the lowest GPU requirements.
 		</constant>
 		<constant name="SUB_SURFACE_SCATTERING_QUALITY_LOW" value="1" enum="SubSurfaceScatteringQuality">
 			Low subsurface scattering quality.
@@ -6321,6 +6375,30 @@
 		</constant>
 		<constant name="RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION" value="10" enum="RenderingInfo">
 			Number of pipeline compilations that were triggered to optimize the current scene. These compilations are done in the background and should not cause any stutters whatsoever.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_FRAME" value="11" enum="RenderingInfo">
+			The value of [method Engine.get_frames_drawn] for the last frame that finished rendering on the CPU. [constant RENDERING_INFO_RENDER_CPU_TIME], [constant RENDERING_INFO_RENDER_GPU_WAIT_TIME], [constant RENDERING_INFO_SYNC_WAIT_TIME], [constant RENDERING_INFO_MAIN_THREAD_SYNCS] and [constant RENDERING_INFO_OTHER_THREAD_SYNCS] belong to this frame. When read in [signal frame_pre_draw], this is always the previous frame.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_CPU_TIME" value="12" enum="RenderingInfo">
+			Time spent rendering the frame on the CPU, in microseconds. Does not include [constant RENDERING_INFO_RENDER_GPU_WAIT_TIME]. With a separate render thread, this includes all commands processed by that thread since the previous frame. Otherwise, only drawing the frame is included.
+		</constant>
+		<constant name="RENDERING_INFO_RENDER_GPU_WAIT_TIME" value="13" enum="RenderingInfo">
+			Time spent waiting for the GPU and the display while rendering the frame, in microseconds. This includes the submission of the last command buffer when it is presented in the same call. Always [code]0[/code] when using the Compatibility renderer.
+		</constant>
+		<constant name="RENDERING_INFO_SYNC_WAIT_TIME" value="14" enum="RenderingInfo">
+			Time the main thread waited for the render thread to finish the previous frame before drawing this one, in microseconds. Calls to [method force_sync] are also included. Always [code]0[/code] without a separate render thread.
+		</constant>
+		<constant name="RENDERING_INFO_MAIN_THREAD_SYNCS" value="15" enum="RenderingInfo">
+			Number of RenderingServer calls made by the main thread since the previous frame that had to wait for the render thread to return a value. Does not include [method force_sync] or the wait in [constant RENDERING_INFO_SYNC_WAIT_TIME]. Always [code]0[/code] without a separate render thread.
+		</constant>
+		<constant name="RENDERING_INFO_OTHER_THREAD_SYNCS" value="16" enum="RenderingInfo">
+			The same as [constant RENDERING_INFO_MAIN_THREAD_SYNCS], for calls made by all other threads. Without a separate render thread, these calls wait for the main thread instead, so this is not always [code]0[/code].
+		</constant>
+		<constant name="RENDERING_INFO_GPU_FRAME" value="17" enum="RenderingInfo">
+			The value of [method Engine.get_frames_drawn] for the frame that [constant RENDERING_INFO_GPU_TIME] belongs to. The GPU finishes later than the CPU, so this is older than [constant RENDERING_INFO_RENDER_FRAME]. When using the Compatibility renderer, this does not match the measured frame.
+		</constant>
+		<constant name="RENDERING_INFO_GPU_TIME" value="18" enum="RenderingInfo">
+			GPU time between the first and the last captured timestamp of the frame, in microseconds. [code]0[/code] if none was captured. See [method get_frame_profile].
 		</constant>
 		<constant name="PIPELINE_SOURCE_CANVAS" value="0" enum="PipelineSource">
 			Pipeline compilation that was triggered by the 2D canvas renderer.
