@@ -241,7 +241,15 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 			diffuse_brdf_NL = cNdotL * half(1.0 / M_PI);
 #endif
 
+#if defined(LIGHT_SKIN_APPROXIMATION_USED)
+			// Red light travels the furthest in skin, so it reaches past the terminator and into the penumbra.
+			hvec3 skin_wrap = hvec3(0.08, 0.025, 0.01) * skin_scattering;
+			hvec3 skin_NL = pow(max((NdotL + skin_wrap) / (half(1.0) + skin_wrap), half(1e-4)), half(1.0) + skin_wrap);
+			hvec3 skin_attenuation = is_directional ? pow(hvec3(max(attenuation, half(1e-4))), half(1.0) / (half(1.0) + skin_wrap)) : hvec3(attenuation);
+			diffuse_light += light_color * max(diffuse_brdf_NL + (skin_NL - cNdotL) * half(1.0 / M_PI), half(0.0)) * skin_attenuation * cc_attenuation;
+#else
 			diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
+#endif
 
 #if defined(LIGHT_BACKLIGHT_USED)
 			diffuse_light += light_color * (hvec3(1.0 / M_PI) - diffuse_brdf_NL) * backlight * attenuation;

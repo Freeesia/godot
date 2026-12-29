@@ -43,7 +43,8 @@
 			- [code]albedo_metallic[/code]: albedo and metallic.
 			- [code]ao_specular[/code]: ambient occlusion and specular of the material.
 			SSAO runs before [constant EFFECT_CALLBACK_TYPE_POST_OPAQUE] and its result is in [code]rb_ssao[/code], [code]final[/code]. SSR runs after [constant EFFECT_CALLBACK_TYPE_POST_OPAQUE] with the color buffer of the same frame, so diffuse ambient light should be added in that callback. Its result is in [code]rb_ssr[/code], and the effect can add it in [constant EFFECT_CALLBACK_TYPE_POST_SKY].
-			[b]Note:[/b] VoxelGI, SDFGI, SSIL, lightmaps, sub-surface scattering, [member needs_separate_specular], the reflection of the clearcoat, and normal and roughness textures in opaque materials are not supported.
+			Sub-surface scattering runs after [constant EFFECT_CALLBACK_TYPE_POST_OPAQUE], unless its quality is disabled or the viewport has a transparent background.
+			[b]Note:[/b] VoxelGI, SDFGI, SSIL, lightmaps, [member needs_separate_specular], the reflection of the clearcoat, and normal and roughness textures in opaque materials are not supported.
 		</member>
 		<member name="effect_callback_type" type="int" setter="set_effect_callback_type" getter="get_effect_callback_type" enum="CompositorEffect.EffectCallbackType">
 			The type of effect that is implemented, determines at what stage of rendering the callback is called.

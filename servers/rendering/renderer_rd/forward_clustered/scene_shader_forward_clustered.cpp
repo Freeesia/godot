@@ -685,7 +685,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 			bool advanced_group = (i & SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR) || (i & SHADER_COLOR_PASS_FLAG_LIGHTMAP) || (i & SHADER_COLOR_PASS_FLAG_MOTION_VECTORS);
 			bool multiview_group = i & SHADER_COLOR_PASS_FLAG_MULTIVIEW;
 			if (i & SHADER_COLOR_PASS_FLAG_DEFERRED_AMBIENT) {
-				group = SHADER_GROUP_DEFERRED_AMBIENT;
+				group = (i & SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR) ? SHADER_GROUP_DEFERRED_AMBIENT_SPECULAR : SHADER_GROUP_DEFERRED_AMBIENT;
 			} else if (advanced_group && multiview_group) {
 				group = SHADER_GROUP_ADVANCED_MULTIVIEW;
 			} else if (advanced_group) {
@@ -702,7 +702,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		shader.initialize(shader_versions, p_defines, Vector<RD::PipelineImmutableSampler>(), dynamic_buffers);
 
 		for (int i = SHADER_COLOR_PASS_FLAG_DEFERRED_AMBIENT; i < SHADER_COLOR_PASS_FLAG_COUNT; i++) {
-			if (i & (SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR | SHADER_COLOR_PASS_FLAG_LIGHTMAP | SHADER_COLOR_PASS_FLAG_MULTIVIEW)) {
+			if (i & (SHADER_COLOR_PASS_FLAG_LIGHTMAP | SHADER_COLOR_PASS_FLAG_MULTIVIEW)) {
 				shader.set_variant_enabled(ShaderVersion::SHADER_VERSION_COLOR_PASS * 2 + i, false);
 			}
 		}
@@ -1060,8 +1060,8 @@ void SceneShaderForwardClustered::enable_advanced_shader_group(bool p_needs_mult
 	shader.enable_group(SHADER_GROUP_ADVANCED);
 }
 
-void SceneShaderForwardClustered::enable_deferred_ambient_shader_group() {
-	shader.enable_group(SHADER_GROUP_DEFERRED_AMBIENT);
+void SceneShaderForwardClustered::enable_deferred_ambient_shader_group(bool p_separate_specular) {
+	shader.enable_group(p_separate_specular ? SHADER_GROUP_DEFERRED_AMBIENT_SPECULAR : SHADER_GROUP_DEFERRED_AMBIENT);
 }
 
 bool SceneShaderForwardClustered::is_multiview_shader_group_enabled() const {

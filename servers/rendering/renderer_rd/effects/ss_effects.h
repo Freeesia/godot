@@ -160,6 +160,8 @@ public:
 	void sss_set_quality(RSE::SubSurfaceScatteringQuality p_quality);
 	RSE::SubSurfaceScatteringQuality sss_get_quality() const;
 	void sss_set_scale(float p_scale, float p_depth_scale);
+	// Blurs the diffuse light where the alpha is not zero, adds the specular light there and clears the alpha.
+	void sub_surface_scattering_deferred(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_color, RID p_specular, RID p_depth, const Projection &p_camera);
 
 	void sub_surface_scattering(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_diffuse, RID p_depth, const Projection &p_camera, const Size2i &p_screen_size);
 
@@ -547,6 +549,9 @@ private:
 		SUBSURFACE_SCATTERING_MODE_LOW_QUALITY,
 		SUBSURFACE_SCATTERING_MODE_MEDIUM_QUALITY,
 		SUBSURFACE_SCATTERING_MODE_HIGH_QUALITY,
+		SUBSURFACE_SCATTERING_MODE_DEFERRED_LOW_QUALITY,
+		SUBSURFACE_SCATTERING_MODE_DEFERRED_MEDIUM_QUALITY,
+		SUBSURFACE_SCATTERING_MODE_DEFERRED_HIGH_QUALITY,
 		SUBSURFACE_SCATTERING_MODE_MAX
 	};
 
