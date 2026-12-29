@@ -247,6 +247,10 @@ public:
 	float environment_get_sdfgi_bounce_feedback(RID p_env) const;
 	bool environment_get_sdfgi_read_sky_light(RID p_env) const;
 	float environment_get_sdfgi_energy(RID p_env) const;
+
+	// Irradiance probes
+	void environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters);
+	const RendererEnvironmentStorage::IrradianceProbes &environment_get_irradiance_probes(RID p_env) const;
 	float environment_get_sdfgi_normal_bias(RID p_env) const;
 	float environment_get_sdfgi_probe_bias(RID p_env) const;
 	RSE::EnvironmentSDFGIYScale environment_get_sdfgi_y_scale(RID p_env) const;

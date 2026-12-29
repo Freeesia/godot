@@ -35,6 +35,13 @@
 
 class RendererEnvironmentStorage {
 public:
+	// RenderingDevice resources owned by the caller.
+	struct IrradianceProbes {
+		RID irradiance;
+		RID distance;
+		RID parameters;
+	};
+
 	union TonemapParameters {
 		// Shader vec4:
 		float tonemapper_params[4];
@@ -81,6 +88,8 @@ private:
 		float ambient_sky_contribution = 1.0;
 		RSE::EnvironmentReflectionSource reflection_source = RSE::ENV_REFLECTION_SOURCE_BG;
 		int camera_feed_id = 0;
+
+		IrradianceProbes irradiance_probes;
 
 		// Tonemap
 		RSE::EnvironmentToneMapper tone_mapper;
@@ -323,6 +332,10 @@ public:
 	float environment_get_sdfgi_normal_bias(RID p_env) const;
 	float environment_get_sdfgi_probe_bias(RID p_env) const;
 	RSE::EnvironmentSDFGIYScale environment_get_sdfgi_y_scale(RID p_env) const;
+
+	// Irradiance probes
+	void environment_set_irradiance_probes(RID p_env, RID p_irradiance, RID p_distance, RID p_parameters);
+	const IrradianceProbes &environment_get_irradiance_probes(RID p_env) const;
 
 	// Adjustment
 	void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction);
