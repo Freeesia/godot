@@ -36,6 +36,14 @@ layout(set = 2, binding = 0, std430) buffer restrict readonly SkeletonData {
 }
 bone_transforms;
 
+#ifdef USE_BLEND_SHAPE_TABLE
+// Position scale, then vertex_count + 1 entry offsets, then the entries.
+layout(set = 3, binding = 0, std430) buffer restrict readonly BlendShapeTable {
+	uint data[];
+}
+blend_shape_table;
+#endif
+
 layout(push_constant, std430) uniform Params {
 	bool has_normal;
 	bool has_tangent;
@@ -244,6 +252,36 @@ void main() {
 		normal = normalize(normal + blend_normal);
 		tangent.rgb = normalize(tangent.rgb + blend_tangent);
 	}
+
+#ifdef USE_BLEND_SHAPE_TABLE
+	{
+		uint entry = blend_shape_table.data[1 + index];
+		uint entry_end = blend_shape_table.data[2 + index];
+
+		if (entry < entry_end) {
+			vec3 table_vertex = vec3(0.0);
+			vec3 table_normal = vec3(0.0);
+			vec3 table_tangent = vec3(0.0);
+
+			for (; entry < entry_end; entry++) {
+				uint offset = params.vertex_count + 2 + entry * 5;
+				uint position_z_shape = blend_shape_table.data[offset + 1];
+				float w = blend_shape_weights.data[params.blend_shape_count + (position_z_shape >> 16)];
+				if (abs(w) > 0.0001) {
+					vec2 normal_z_tangent_x = unpackSnorm2x16(blend_shape_table.data[offset + 3]);
+					table_vertex += vec3(unpackSnorm2x16(blend_shape_table.data[offset + 0]), unpackSnorm2x16(position_z_shape).x) * w;
+					table_normal += vec3(unpackSnorm2x16(blend_shape_table.data[offset + 2]), normal_z_tangent_x.x) * w;
+					table_tangent += vec3(normal_z_tangent_x.y, unpackSnorm2x16(blend_shape_table.data[offset + 4])) * w;
+				}
+			}
+
+			vertex += table_vertex * uintBitsToFloat(blend_shape_table.data[0]);
+			// Differences between unit vectors are stored halved.
+			normal = normalize(normal + table_normal * 2.0);
+			tangent.rgb = normalize(tangent.rgb + table_tangent * 2.0);
+		}
+	}
+#endif
 
 	if (params.has_skeleton) {
 		uint skin_offset = params.skin_stride * index;
