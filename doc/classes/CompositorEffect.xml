@@ -36,6 +36,15 @@
 			var depth_buffer = render_scene_buffers.get_texture("render_buffers", "depth")
 			[/codeblock]
 		</member>
+		<member name="defers_ambient_light" type="bool" setter="set_defers_ambient_light" getter="get_defers_ambient_light">
+			If [code]true[/code], opaque materials skip ambient light and reflections (sky, [ReflectionProbe], [member Environment.ssao_enabled] and [member Environment.ssr_enabled]), and write what this effect needs to add them. Transparent materials are not affected. Only applicable for the Forward+ renderer, without MSAA and with a single view. In other cases materials keep their ambient light and the textures below don't exist.
+			The opaque pass writes these textures in the [code]forward_clustered[/code] context of [RenderSceneBuffersRD]. They are [code]0[/code] where nothing opaque is drawn. Unshaded materials and materials with ambient light disabled write [code]0[/code] to the last two.
+			- [code]normal_roughness[/code]: see [member needs_normal_roughness].
+			- [code]albedo_metallic[/code]: albedo and metallic.
+			- [code]ao_specular[/code]: ambient occlusion and specular of the material.
+			SSAO runs before [constant EFFECT_CALLBACK_TYPE_POST_OPAQUE] and its result is in [code]rb_ssao[/code], [code]final[/code]. SSR runs after [constant EFFECT_CALLBACK_TYPE_POST_OPAQUE] with the color buffer of the same frame, so diffuse ambient light should be added in that callback. Its result is in [code]rb_ssr[/code], and the effect can add it in [constant EFFECT_CALLBACK_TYPE_POST_SKY].
+			[b]Note:[/b] VoxelGI, SDFGI, SSIL, lightmaps, sub-surface scattering, [member needs_separate_specular], the reflection of the clearcoat, and normal and roughness textures in opaque materials are not supported.
+		</member>
 		<member name="effect_callback_type" type="int" setter="set_effect_callback_type" getter="get_effect_callback_type" enum="CompositorEffect.EffectCallbackType">
 			The type of effect that is implemented, determines at what stage of rendering the callback is called.
 		</member>

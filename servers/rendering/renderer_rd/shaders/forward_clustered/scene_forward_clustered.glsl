@@ -1037,6 +1037,17 @@ layout(location = 0) out vec4 frag_color;
 layout(location = 2) out vec2 motion_vector;
 #endif
 
+#ifdef MODE_DEFERRED_AMBIENT
+layout(location = 3) out vec4 normal_roughness_output_buffer;
+layout(location = 4) out vec4 albedo_metallic_output_buffer;
+layout(location = 5) out vec2 ao_specular_output_buffer;
+
+#if !defined(MODE_UNSHADED) && !defined(AMBIENT_LIGHT_DISABLED)
+#define DEFERRED_AMBIENT_USED
+#define AMBIENT_LIGHT_DISABLED
+#endif
+#endif // MODE_DEFERRED_AMBIENT
+
 #include "../scene_forward_aa_inc.glsl"
 
 #if !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
@@ -1145,7 +1156,7 @@ uint cluster_get_range_clip_mask(uint i, uint z_min, uint z_max) {
 
 #endif //!MODE_RENDER DEPTH
 
-#if defined(MODE_RENDER_NORMAL_ROUGHNESS) || defined(MODE_RENDER_MATERIAL)
+#if defined(MODE_RENDER_NORMAL_ROUGHNESS) || defined(MODE_RENDER_MATERIAL) || defined(MODE_DEFERRED_AMBIENT)
 // https://advances.realtimerendering.com/s2010/Kaplanyan-CryEngine3(SIGGRAPH%202010%20Advanced%20RealTime%20Rendering%20Course).pdf
 vec3 encode24(vec3 v) {
 	// Unsigned normal (handles most symmetry)
@@ -2310,6 +2321,11 @@ void fragment_shader(in SceneData scene_data) {
 	}
 #endif // AMBIENT_LIGHT_DISABLED
 
+#ifdef DEFERRED_AMBIENT_USED
+	albedo_metallic_output_buffer = vec4(albedo, metallic);
+	ao_specular_output_buffer = vec2(ao, specular);
+#endif
+
 	// convert ao to direct light ao
 	ao = mix(1.0, ao, ao_light_affect);
 
@@ -2322,6 +2338,10 @@ void fragment_shader(in SceneData scene_data) {
 	// 1.5. We recompute f0 by first computing its IOR, then reconverting to f0
 	// by using the correct interface
 	f0 = mix(f0, f0_Clear_Coat_To_Surface(f0), clearcoat);
+#endif
+
+#if defined(DEFERRED_AMBIENT_USED) && !defined(DIFFUSE_TOON)
+	energy_compensation = get_energy_compensation(f0, prefiltered_dfg(roughness, clamp(dot(normal, view), 0.0001, 1.0)).y);
 #endif
 
 #ifndef AMBIENT_LIGHT_DISABLED
@@ -3136,6 +3156,19 @@ void fragment_shader(in SceneData scene_data) {
 
 //nothing happens, so a tree-ssa optimizer will result in no fragment shader :)
 #else
+
+#ifdef MODE_DEFERRED_AMBIENT
+	// Same encoding as the depth pass with normal and roughness.
+	normal_roughness_output_buffer = vec4(encode24(normal) * 0.5 + 0.5, roughness * (127.0 / 255.0));
+	if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_DYNAMIC)) {
+		normal_roughness_output_buffer.w = 1.0 - normal_roughness_output_buffer.w;
+	}
+
+#ifndef DEFERRED_AMBIENT_USED
+	albedo_metallic_output_buffer = vec4(0.0);
+	ao_specular_output_buffer = vec2(0.0);
+#endif
+#endif // MODE_DEFERRED_AMBIENT
 
 	// multiply by albedo
 	diffuse_light *= albedo; // ambient must be multiplied by albedo at the end
