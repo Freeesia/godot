@@ -19,3 +19,4 @@
 | no-mapped-upload-discrete | 単体の GPU では、読み込みのスレッドが作るバッファーを、CPU から直接書ける VRAM ではなく転送ワーカーで通常の VRAM に置く。CPU から書ける VRAM の新しい塊を取ると、GPU 全体が 64 MiB で約 25 ms 止まるため | Freeesia/Fyvem#11 | 自作（上流 godotengine/godot#120088 の、単体の GPU の部分を戻す） | `servers/rendering/rendering_device.cpp`、`servers/rendering/rendering_device.h` | 有効 |
 | editor-help-exit | エディターが、ヘルプの生成の予約を残したまま終わるときに落ちないようにする | Freeesia/Fyvem#111 | 上流 godotengine/godot#126531（d245eabd1c、4.9） | `editor/doc/editor_help.cpp`、`editor/doc/editor_help.h`、`editor/file_system/editor_file_system.cpp` | 有効（4.9 に移るときに外す） |
 | crash-handler-stack | Linux の .NET 版で、SIGSEGV で落ちたときも異常終了の表示を出す（.NET の小さい代替スタックで呼ばれたら、大きいスタックへ移って表示する） | Freeesia/Fyvem#111 | 自作 | `platform/linuxbsd/crash_handler_linuxbsd.cpp` | 有効 |
+| version-header-scan | Windows のビルドで、版の番号などを書いたヘッダー（`core/version_generated.gen.h`）が変わったときに、`core/version.h` から読む `.obj` を作り直す（SCons のキャッシュから古い `.obj` を取り出さない） | Freeesia/Fyvem#109 | 自作 | `core/version.h` | 有効 |

@@ -30,7 +30,11 @@
 
 #pragma once
 
-#include "core/version_generated.gen.h" // IWYU pragma: export
+// Keep the pragma off the #include line. SCons scans this file for the Windows resource files first,
+// its resource scanner skips an #include followed by a comment, and the C++ scanner reuses that result.
+// IWYU pragma: begin_exports
+#include "core/version_generated.gen.h"
+// IWYU pragma: end_exports
 
 // Copied from typedefs.h to stay lean.
 #ifndef _STR
