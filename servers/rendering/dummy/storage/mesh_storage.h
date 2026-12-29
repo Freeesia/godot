@@ -150,6 +150,8 @@ public:
 	virtual RID mesh_surface_get_attribute_buffer_rd_rid(RID p_mesh, int p_surface) const override { return RID(); }
 	virtual RID mesh_surface_get_skin_buffer_rd_rid(RID p_mesh, int p_surface) const override { return RID(); }
 	virtual RID mesh_surface_get_index_buffer_rd_rid(RID p_mesh, int p_surface) const override { return RID(); }
+	virtual AABB mesh_surface_get_aabb(RID p_mesh, int p_surface) const override { return AABB(); }
+	virtual Vector4 mesh_surface_get_uv_scale(RID p_mesh, int p_surface) const override { return Vector4(); }
 
 	virtual int mesh_get_surface_count(RID p_mesh) const override {
 		DummyMesh *m = mesh_owner.get_or_null(p_mesh);
