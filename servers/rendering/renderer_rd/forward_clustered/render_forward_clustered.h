@@ -125,6 +125,7 @@ public:
 		};
 
 		RID render_sdfgi_uniform_set;
+		uint32_t taa_history = 0;
 
 		void ensure_specular();
 		bool has_specular() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SPECULAR); }
