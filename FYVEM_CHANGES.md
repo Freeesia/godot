@@ -11,6 +11,7 @@
 |---|---|---|---|---|---|
 | csharp-call-error-name | C# からの呼び出しが失敗したときに、エラー文を作るために借りた名前と Callable を解放しない（ヒープの破損で落ちる） | Freeesia/Fyvem#405 | 自作 | `modules/mono/glue/GodotSharp/GodotSharp/Core/NativeInterop/ExceptionUtils.cs` | 有効 |
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
+| wasapi-input-switch | Windows で入力デバイスを開けなかった後に、別の入力デバイスを選ぶと開けるようにする | Freeesia/Fyvem#221 | 自作（上流の Issue は godotengine/godot#75603） | `drivers/wasapi/audio_driver_wasapi.cpp`、`drivers/wasapi/audio_driver_wasapi.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
 | jolt-concave-load-build | 三角形の衝突形状（JoltConcavePolygonShape3D）を、データを設定したスレッド（リソースの読み込みのスレッド）で組み立て、物理のスレッドではできた形状を受け取るだけにする。メインのスレッドで設定したデータはこれまでどおり物理のスレッドで組み立てる | Freeesia/Fyvem#143 | 自作 | `servers/physics_3d/physics_server_3d.h`・`physics_server_3d_wrap_mt.h`、`modules/jolt_physics/jolt_physics_server_3d.*`・`shapes/jolt_shape_3d.*`・`shapes/jolt_concave_polygon_shape_3d.*` | 有効 |
 | pump-skip-low-priority | サーバーのポンプ（物理・描画のスレッド）とその中で入れ子に実行するタスクは、待ちの間に優先度の低いタスク（リソースの読み込み等）を実行せず、ポンプを持たないスレッドに知らせる。列の先頭が取れないタスクでも、後ろから取れるタスクを探す | Freeesia/Fyvem#143 | 自作 | `core/object/worker_thread_pool.*` | 有効 |

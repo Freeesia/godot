@@ -64,6 +64,8 @@ class AudioDriverWASAPI : public AudioDriver {
 	AudioDeviceWASAPI audio_input;
 	AudioDeviceWASAPI audio_output;
 
+	SafeFlag input_started; // Stays set while a failed input device is being reopened.
+
 	Mutex mutex;
 	Thread thread;
 

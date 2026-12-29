@@ -934,7 +934,9 @@ void AudioDriverWASAPI::thread_func(void *p_udata) {
 					ERR_BREAK(hr != S_OK);
 				}
 			}
+		}
 
+		if (ad->input_started.is_set()) {
 			// If we're using the Default output device and it changed finish it so we'll re-init the output device
 			if (ad->audio_input.device_name == "Default" && default_input_device_changed) {
 				Error err = ad->finish_input_device();
@@ -1009,6 +1011,10 @@ void AudioDriverWASAPI::finish() {
 }
 
 Error AudioDriverWASAPI::input_start() {
+	lock();
+	audio_input.device_name = audio_input.new_device;
+	unlock();
+
 	Error err = init_input_device();
 	if (err != OK) {
 		ERR_PRINT("WASAPI: init_input_device error");
@@ -1021,14 +1027,18 @@ Error AudioDriverWASAPI::input_start() {
 
 	audio_input.audio_client->Start();
 	audio_input.active.set();
+	input_started.set();
 	return OK;
 }
 
 Error AudioDriverWASAPI::input_stop() {
+	lock();
+	input_started.clear();
 	if (audio_input.active.is_set()) {
 		audio_input.audio_client->Stop();
 		audio_input.active.clear();
 	}
+	unlock();
 
 	return OK;
 }
