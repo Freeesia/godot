@@ -9,6 +9,7 @@
 
 | ID | 目的 | Fyvem の Issue/PR | 取り込み元 | 主に触るファイル | 状態 |
 |---|---|---|---|---|---|
+| csharp-call-error-name | C# からの呼び出しが失敗したときに、エラー文を作るために借りた名前と Callable を解放しない（ヒープの破損で落ちる） | Freeesia/Fyvem#405 | 自作 | `modules/mono/glue/GodotSharp/GodotSharp/Core/NativeInterop/ExceptionUtils.cs` | 有効 |
 | occluder-rid-threads | 読み込みのスレッドで作られる Occluder3D の RID の確保・初期化を競合させない（RaycastOcclusionCull の occluder_owner をスレッド安全にする） | Freeesia/Fyvem#11 | 自作 | `modules/raycast/raycast_occlusion_cull.h` | 有効 |
 | sdl-joypad-thread | Windows で SDL のゲームパッドの処理（機器の変化の確認を含む）を専用のスレッドで行い、メインのループを止めない | Freeesia/Fyvem#158 | 自作 | `drivers/sdl/joypad_sdl.cpp`、`drivers/sdl/joypad_sdl.h` | 有効 |
 | jolt-concave-load-build | 三角形の衝突形状（JoltConcavePolygonShape3D）を、データを設定したスレッド（リソースの読み込みのスレッド）で組み立て、物理のスレッドではできた形状を受け取るだけにする。メインのスレッドで設定したデータはこれまでどおり物理のスレッドで組み立てる | Freeesia/Fyvem#143 | 自作 | `servers/physics_3d/physics_server_3d.h`・`physics_server_3d_wrap_mt.h`、`modules/jolt_physics/jolt_physics_server_3d.*`・`shapes/jolt_shape_3d.*`・`shapes/jolt_concave_polygon_shape_3d.*` | 有効 |
