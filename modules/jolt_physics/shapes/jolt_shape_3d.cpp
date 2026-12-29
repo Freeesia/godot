@@ -104,8 +104,12 @@ JPH::ShapeRefC JoltShape3D::try_build() {
 }
 
 void JoltShape3D::destroy() {
+	replace(nullptr);
+}
+
+void JoltShape3D::replace(const JPH::ShapeRefC &p_jolt_ref) {
 	jolt_ref_mutex.lock();
-	jolt_ref = nullptr;
+	jolt_ref = p_jolt_ref;
 	jolt_ref_mutex.unlock();
 
 	for (const KeyValue<JoltShapedObject3D *, int> &E : ref_counts_by_owner) {
