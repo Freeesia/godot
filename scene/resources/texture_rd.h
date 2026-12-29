@@ -46,6 +46,8 @@ class Texture2DRD : public Texture2D {
 	RID texture_rd_rid;
 	Size2i size;
 
+	void _texture_changed(const Size2i &p_size);
+
 protected:
 	static void _bind_methods();
 
@@ -79,6 +81,8 @@ class TextureLayeredRD : public TextureLayered {
 	Size2i size;
 	uint32_t layers = 0;
 	uint32_t mipmaps = 0;
+
+	void _texture_changed(Image::Format p_format, const Size2i &p_size, uint32_t p_layers, uint32_t p_mipmaps);
 
 protected:
 	static void _bind_methods();
@@ -137,6 +141,8 @@ class Texture3DRD : public Texture3D {
 	Image::Format image_format;
 	Vector3i size;
 	uint32_t mipmaps = 0;
+
+	void _texture_changed(Image::Format p_format, const Vector3i &p_size, uint32_t p_mipmaps);
 
 protected:
 	static void _bind_methods();

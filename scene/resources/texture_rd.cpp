@@ -33,8 +33,18 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/thread.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
+
+// With a separate render thread, the owners of the texture may only be notified from the main thread.
+static void call_on_main_thread(const Callable &p_callable) {
+	if (Thread::is_main_thread()) {
+		p_callable.call();
+	} else {
+		p_callable.call_deferred();
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////
 // Texture2DRD
@@ -100,9 +110,6 @@ void Texture2DRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 	ERR_FAIL_COND(tf.depth > 1);
 	ERR_FAIL_COND(tf.array_layers > 1);
 
-	size.width = tf.width;
-	size.height = tf.height;
-
 	texture_rd_rid = p_texture_rd_rid;
 
 	if (texture_rid.is_valid()) {
@@ -110,6 +117,12 @@ void Texture2DRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 	} else {
 		texture_rid = RS::get_singleton()->texture_rd_create(p_texture_rd_rid);
 	}
+
+	call_on_main_thread(callable_mp(this, &Texture2DRD::_texture_changed).bind(Size2i(tf.width, tf.height)));
+}
+
+void Texture2DRD::_texture_changed(const Size2i &p_size) {
+	size = p_size;
 
 	notify_property_list_changed();
 	emit_changed();
@@ -223,11 +236,6 @@ void TextureLayeredRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 		} break;
 	}
 
-	size.width = tf.width;
-	size.height = tf.height;
-	layers = tf.array_layers;
-	mipmaps = tf.mipmaps;
-
 	texture_rd_rid = p_texture_rd_rid;
 
 	if (texture_rid.is_valid()) {
@@ -236,7 +244,14 @@ void TextureLayeredRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 		texture_rid = RS::get_singleton()->texture_rd_create(p_texture_rd_rid, rs_layer_type);
 	}
 
-	image_format = RS::get_singleton()->texture_get_format(texture_rid);
+	call_on_main_thread(callable_mp(this, &TextureLayeredRD::_texture_changed).bind(RS::get_singleton()->texture_get_format(texture_rid), Size2i(tf.width, tf.height), tf.array_layers, tf.mipmaps));
+}
+
+void TextureLayeredRD::_texture_changed(Image::Format p_format, const Size2i &p_size, uint32_t p_layers, uint32_t p_mipmaps) {
+	image_format = p_format;
+	size = p_size;
+	layers = p_layers;
+	mipmaps = p_mipmaps;
 
 	notify_property_list_changed();
 	emit_changed();
@@ -326,11 +341,6 @@ void Texture3DRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 	ERR_FAIL_COND(tf.texture_type != RD::TEXTURE_TYPE_3D);
 	ERR_FAIL_COND(tf.array_layers > 1);
 
-	size.x = tf.width;
-	size.y = tf.height;
-	size.z = tf.depth;
-	mipmaps = tf.mipmaps;
-
 	texture_rd_rid = p_texture_rd_rid;
 
 	if (texture_rid.is_valid()) {
@@ -339,7 +349,13 @@ void Texture3DRD::_set_texture_rd_rid(RID p_texture_rd_rid) {
 		texture_rid = RS::get_singleton()->texture_rd_create(p_texture_rd_rid);
 	}
 
-	image_format = RS::get_singleton()->texture_get_format(texture_rid);
+	call_on_main_thread(callable_mp(this, &Texture3DRD::_texture_changed).bind(RS::get_singleton()->texture_get_format(texture_rid), Vector3i(tf.width, tf.height, tf.depth), tf.mipmaps));
+}
+
+void Texture3DRD::_texture_changed(Image::Format p_format, const Vector3i &p_size, uint32_t p_mipmaps) {
+	image_format = p_format;
+	size = p_size;
+	mipmaps = p_mipmaps;
 
 	notify_property_list_changed();
 	emit_changed();
