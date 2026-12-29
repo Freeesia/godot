@@ -2397,6 +2397,18 @@ uint32_t RenderingDeviceDriverMetal::acceleration_structure_get_scratch_size_byt
 	ERR_FAIL_V_MSG(0, "Ray tracing is not currently supported by the Metal driver.");
 }
 
+RDD::AccelerationStructureID RenderingDeviceDriverMetal::blas_create_compacted(AccelerationStructureID p_source, uint64_t p_size) {
+	ERR_FAIL_V_MSG(AccelerationStructureID(), "Ray tracing is not currently supported by the Metal driver.");
+}
+
+uint64_t RenderingDeviceDriverMetal::acceleration_structure_get_device_address(AccelerationStructureID p_acceleration_structure) {
+	ERR_FAIL_V_MSG(0, "Ray tracing is not currently supported by the Metal driver.");
+}
+
+RDD::QueryPoolID RenderingDeviceDriverMetal::blas_compacted_size_query_pool_create(uint32_t p_query_count) {
+	ERR_FAIL_V_MSG(QueryPoolID(), "Ray tracing is not currently supported by the Metal driver.");
+}
+
 // ----- PIPELINE -----
 
 RDD::RaytracingPipelineID RenderingDeviceDriverMetal::raytracing_pipeline_create(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) {
@@ -2413,7 +2425,15 @@ bool RenderingDeviceDriverMetal::raytracing_pipeline_get_shader_group_handles(Ra
 
 // ----- COMMANDS -----
 
-void RenderingDeviceDriverMetal::command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) {
+void RenderingDeviceDriverMetal::command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, uint64_t p_scratch_offset, bool p_update) {
+	ERR_FAIL_MSG("Ray tracing is not currently supported by the Metal driver.");
+}
+
+void RenderingDeviceDriverMetal::command_write_blas_compacted_sizes(CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, VectorView<AccelerationStructureID> p_acceleration_structures) {
+	ERR_FAIL_MSG("Ray tracing is not currently supported by the Metal driver.");
+}
+
+void RenderingDeviceDriverMetal::command_copy_blas_compacted(CommandBufferID p_cmd_buffer, AccelerationStructureID p_source, AccelerationStructureID p_destination) {
 	ERR_FAIL_MSG("Ray tracing is not currently supported by the Metal driver.");
 }
 

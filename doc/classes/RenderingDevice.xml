@@ -26,7 +26,27 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="blas" type="RID" />
 			<description>
-				Builds the [param blas].
+				Builds the [param blas]. To build several BLASes, use [method blas_build_batch].
+			</description>
+		</method>
+		<method name="blas_build_batch" experimental="">
+			<return type="int" enum="Error" />
+			<param index="0" name="builds" type="RID[]" />
+			<param index="1" name="updates" type="RID[]" default="[]" />
+			<description>
+				Builds the BLASes in [param builds] and updates the ones in [param updates]. The GPU can work on them at the same time, and they share their scratch memory. If any of them can't be built or updated, an error is returned and nothing is built.
+				An update adapts a BLAS to vertices that moved, which is faster than a build. It requires [constant ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT] and a previous build. Rays become slower to trace the further the vertices have moved since the last build.
+				[b]Note:[/b] Any TLAS that uses one of the BLASes is invalidated and must be built again.
+			</description>
+		</method>
+		<method name="blas_compact" experimental="">
+			<return type="RID[]" />
+			<param index="0" name="blases" type="RID[]" />
+			<description>
+				Moves the BLASes to smaller buffers and returns the ones that were moved. The BLASes must have been created with [constant ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT].
+				The compacted size is only known once the GPU has finished the frame in which the BLAS was last built or updated. BLASes whose size isn't known yet are skipped, so call this method again with them in a later frame. BLASes that are already compacted are skipped too.
+				The RID of a compacted BLAS doesn't change, but its [method blas_get_device_address] does. It can still be updated, but not built again.
+				[b]Note:[/b] Any TLAS that uses one of the compacted BLASes is invalidated and must be built again.
 			</description>
 		</method>
 		<method name="blas_create" experimental="">
@@ -36,6 +56,13 @@
 			<description>
 				Creates a new Bottom-Level Acceleration Structure (BLAS). It can be accessed with the RID that is returned.
 				Once finished with your RID, you will want to free the RID using the RenderingDevice's [method free_rid] method.
+			</description>
+		</method>
+		<method name="blas_get_device_address" experimental="">
+			<return type="int" />
+			<param index="0" name="blas" type="RID" />
+			<description>
+				Returns the address of the [param blas], to be written to the instances used by [method tlas_build_from_buffer]. The address changes when the BLAS is compacted with [method blas_compact].
 			</description>
 		</method>
 		<method name="buffer_clear">
@@ -1304,6 +1331,25 @@
 				Any BLAS provided through the [member RDAccelerationStructureInstance.blas] member must already have been built using the [method blas_build] method.
 				The number of instances can be equal to or smaller than the maximum instance count provided in the [method tlas_create] method.
 				[b]Note:[/b] Freeing or rebuilding any of the provided BLASes after this method invalidates the TLAS and requires it to be rebuilt.
+			</description>
+		</method>
+		<method name="tlas_build_from_buffer" experimental="">
+			<return type="int" enum="Error" />
+			<param index="0" name="tlas" type="RID" />
+			<param index="1" name="instance_buffer" type="RID" />
+			<param index="2" name="instance_offset" type="int" />
+			<param index="3" name="instance_count" type="int" />
+			<param index="4" name="blases" type="RID[]" />
+			<description>
+				Builds the [param tlas] from instances stored in a storage buffer, which can be written by a compute shader. The contents of previous builds are discarded.
+				The [param instance_buffer] must be created with [constant BUFFER_CREATION_DEVICE_ADDRESS_BIT] and [constant BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT]. [param instance_offset] is in bytes and must be a multiple of 16.
+				Each instance is 64 bytes:
+				- a 3×4 row-major transform ([code]float[12][/code])
+				- the instance ID in the lower 24 bits and the mask in the upper 8 bits ([code]uint[/code])
+				- the hit shader binding table offset in the lower 24 bits and the [enum AccelerationStructureInstanceFlagBits] in the upper 8 bits ([code]uint[/code])
+				- the address returned by [method blas_get_device_address] ([code]uvec2[/code], lower 32 bits first). An instance whose address is [code]0[/code] is ignored.
+				[param blases] must contain every BLAS that the instances refer to. The contents of the buffer aren't checked: any other address, such as in memory that was never written, can make the GPU stop responding.
+				[b]Note:[/b] Freeing, building, updating or compacting any of the provided BLASes after this method invalidates the TLAS and requires it to be rebuilt.
 			</description>
 		</method>
 		<method name="tlas_create" experimental="">
