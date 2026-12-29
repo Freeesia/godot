@@ -59,6 +59,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 	int pool_thread_index = thread_ids[Thread::get_caller_id()];
 	ThreadData &curr_thread = threads[pool_thread_index];
 	Task *prev_task = nullptr; // In case this is recursively called.
+	bool prev_has_pump_task = false;
 
 	bool safe_for_nodes_backup = is_current_thread_safe_for_nodes();
 	CallQueue *call_queue_backup = MessageQueue::get_singleton() != MessageQueue::get_main_singleton() ? MessageQueue::get_singleton() : nullptr;
@@ -78,7 +79,9 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		p_task->pool_thread_index = pool_thread_index;
 		prev_task = curr_thread.current_task;
 		curr_thread.current_task = p_task;
-		curr_thread.has_pump_task = p_task->is_pump_task;
+		// Fyvem: a task nested in a pump task still runs inside the pump's step, so the thread keeps the pump's restrictions until the pump task itself ends.
+		prev_has_pump_task = curr_thread.has_pump_task;
+		curr_thread.has_pump_task = prev_has_pump_task || p_task->is_pump_task;
 		if (p_task->pending_notify_yield_over) {
 			curr_thread.yield_is_over = true;
 		}
@@ -165,6 +168,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 #ifdef THREADS_ENABLED
 	{
 		curr_thread.current_task = prev_task;
+		curr_thread.has_pump_task = prev_has_pump_task;
 		if (low_priority) {
 			low_priority_threads_used--;
 
@@ -264,7 +268,7 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
 	_notify_threads(caller_pool_thread, to_process, to_promote);
 }
 
-void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count) {
+void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count, bool p_skip_pumps) {
 	uint32_t to_process = p_process_count;
 	uint32_t to_promote = p_promote_count;
 
@@ -318,7 +322,7 @@ void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, 
 		if (th.signaled) {
 			continue;
 		}
-		if (th.awaited_task) {
+		if (th.awaited_task && !(p_skip_pumps && th.has_pump_task)) {
 			if (likely(&th != p_current_thread_data)) {
 				th.cond_var.notify_one();
 			}
@@ -537,12 +541,18 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 			}
 
 			if (p_caller_pool_thread->pool->task_queue.first()) {
-				task_to_process = task_queue.first()->self();
-				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
-					task_to_process = nullptr;
-					_notify_threads(p_caller_pool_thread, 1, 0);
+				// Fyvem: take the first task this thread may run, not only the head. A server pump (physics, rendering) waits inside its step, so it leaves low-priority work such as resource loads to threads without a pump.
+				for (SelfList<Task> *E = task_queue.first(); E; E = E->next()) {
+					Task *candidate = E->self();
+					if (!(((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task) && candidate->is_pump_task) || (p_caller_pool_thread->has_pump_task && candidate->low_priority))) {
+						task_to_process = candidate;
+						break;
+					}
+				}
+				if (task_to_process) {
+					task_queue.remove(&task_to_process->task_elem);
 				} else {
-					task_queue.remove(task_queue.first());
+					_notify_threads(p_caller_pool_thread, 1, 0, p_caller_pool_thread->has_pump_task);
 				}
 			}
 
