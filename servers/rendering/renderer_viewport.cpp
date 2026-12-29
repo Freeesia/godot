@@ -45,6 +45,12 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
 
+#ifdef RD_ENABLED
+#include "servers/rendering/renderer_rd/effects/copy_effects.h"
+#include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
+#include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
+#endif
+
 #ifndef XR_DISABLED
 #include "servers/xr/xr_interface.h"
 #include "servers/xr/xr_server.h"
@@ -337,6 +343,30 @@ void RendererViewport::_draw_3d(Viewport *p_viewport) {
 	RENDER_TIMESTAMP("< Render 3D Scene");
 #endif // _3D_DISABLED
 }
+
+#ifdef RD_ENABLED
+static void _capture_canvas(RendererViewport::Viewport *p_viewport) {
+	RID texture = p_viewport->capture_texture;
+	p_viewport->capture_texture = RID();
+	if (!RD::get_singleton()->texture_is_valid(texture)) {
+		p_viewport->capture_callback = Callable();
+		return;
+	}
+
+	RID target = p_viewport->render_target;
+	if (RSG::texture_storage->render_target_is_clear_requested(target)) {
+		RSG::texture_storage->render_target_do_clear_request(target);
+	}
+	if (RSG::texture_storage->render_target_get_msaa_needs_resolve(target)) {
+		RSG::texture_storage->render_target_do_msaa_resolve(target);
+	}
+
+	const RD::TextureFormat format = RD::get_singleton()->texture_get_format(texture);
+	RID source = RendererRD::TextureStorage::get_singleton()->render_target_get_rd_texture(target);
+	RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(texture);
+	RendererRD::CopyEffects::get_singleton()->copy_to_fb_rect(source, framebuffer, Rect2i(0, 0, format.width, format.height), false, false, false, p_viewport->use_hdr_2d);
+}
+#endif
 
 void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 	if (p_viewport->measure_render_time) {
@@ -697,6 +727,11 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 
 		int canvas_idx = 0;
 		for (const KeyValue<Viewport::CanvasKey, Viewport::CanvasData *> &E : canvas_map) {
+#ifdef RD_ENABLED
+			if (p_viewport->capture_texture.is_valid() && E.key.get_layer() >= p_viewport->capture_before_layer) {
+				_capture_canvas(p_viewport);
+			}
+#endif
 			RendererCanvasCull::Canvas *canvas = static_cast<RendererCanvasCull::Canvas *>(E.value->canvas);
 
 			Transform2D xform = _canvas_get_transform(p_viewport, canvas, E.value, clip_rect.size);
@@ -769,6 +804,17 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 		WARN_PRINT_ONCE("2D MSAA is enabled while there is no 2D content. Disable 2D MSAA for better performance.");
 		RSG::texture_storage->render_target_do_msaa_resolve(p_viewport->render_target);
 	}
+
+#ifdef RD_ENABLED
+	if (p_viewport->capture_texture.is_valid()) {
+		_capture_canvas(p_viewport);
+	}
+	if (!p_viewport->capture_callback.is_null()) {
+		Callable callback = p_viewport->capture_callback;
+		p_viewport->capture_callback = Callable();
+		callback.call();
+	}
+#endif
 
 	if (p_viewport->measure_render_time) {
 		String rt_id = "vp_end_" + itos(p_viewport->self.get_id());
@@ -1250,6 +1296,30 @@ RID RendererViewport::viewport_get_render_target(RID p_viewport) const {
 	ERR_FAIL_NULL_V(viewport, RID());
 
 	return viewport->render_target;
+}
+
+Error RendererViewport::viewport_request_canvas_capture(RID p_viewport, int p_before_layer, RID p_texture, const Callable &p_callback) {
+#ifdef RD_ENABLED
+	RD *rd = RD::get_singleton();
+	if (!rd) {
+		return ERR_UNAVAILABLE;
+	}
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL_V(viewport, ERR_INVALID_PARAMETER);
+	if (viewport->capture_texture.is_valid()) {
+		return ERR_BUSY;
+	}
+	ERR_FAIL_COND_V(!rd->texture_is_valid(p_texture) || !p_callback.is_valid(), ERR_INVALID_PARAMETER);
+	const RD::TextureFormat format = rd->texture_get_format(p_texture);
+	ERR_FAIL_COND_V(format.texture_type != RD::TEXTURE_TYPE_2D || format.format != RD::DATA_FORMAT_R8G8B8A8_UNORM || format.samples != RD::TEXTURE_SAMPLES_1 || !(format.usage_bits & RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT), ERR_INVALID_PARAMETER);
+
+	viewport->capture_texture = p_texture;
+	viewport->capture_before_layer = p_before_layer;
+	viewport->capture_callback = p_callback;
+	return OK;
+#else
+	return ERR_UNAVAILABLE;
+#endif
 }
 
 RID RendererViewport::viewport_get_texture(RID p_viewport) const {
