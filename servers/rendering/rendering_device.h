@@ -193,7 +193,7 @@ private:
 		uint64_t transfer_worker_operation = 0;
 	};
 
-	RDD::MemoryAllocationType _get_buffer_alloc_type(bool p_has_initial_data, Thread::ID p_thread_id) const;
+	RDD::MemoryAllocationType _get_buffer_alloc_type(bool p_has_initial_data) const;
 
 	Buffer *_get_buffer_from_owner(RID p_buffer);
 	Error _buffer_initialize(Buffer *p_buffer, Span<uint8_t> p_data, uint32_t p_required_align = 32);
