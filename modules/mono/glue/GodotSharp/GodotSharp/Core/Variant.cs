@@ -42,10 +42,7 @@ public partial struct Variant : IDisposable
         {
             _native.DangerousSelfRef.Dispose();
 
-            if (_weakReferenceToSelf != null)
-            {
-                DisposablesTracker.UnregisterDisposable(_weakReferenceToSelf);
-            }
+            DisposablesTracker.UnregisterDisposable(ref _weakReferenceToSelf);
         }
     }
 
