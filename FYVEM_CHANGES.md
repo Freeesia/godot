@@ -52,3 +52,4 @@
 | editor-help-exit | エディターが、ヘルプの生成の予約を残したまま終わるときに落ちないようにする | Freeesia/Fyvem#111 | 上流 godotengine/godot#126531（d245eabd1c、4.9） | `editor/doc/editor_help.cpp`、`editor/doc/editor_help.h`、`editor/file_system/editor_file_system.cpp` | 有効（4.9 に移るときに外す） |
 | crash-handler-stack | Linux の .NET 版で、SIGSEGV で落ちたときも異常終了の表示を出す（.NET の小さい代替スタックで呼ばれたら、大きいスタックへ移って表示する） | Freeesia/Fyvem#111 | 自作 | `platform/linuxbsd/crash_handler_linuxbsd.cpp` | 有効 |
 | version-header-scan | Windows のビルドで、版の番号などを書いたヘッダー（`core/version_generated.gen.h`）が変わったときに、`core/version.h` から読む `.obj` を作り直す（SCons のキャッシュから古い `.obj` を取り出さない） | Freeesia/Fyvem#109 | 自作 | `core/version.h` | 有効 |
+| audio-resample-bypass | `AudioStreamPlaybackResampled` で、再生の標本化周波数が混合と同じとき（高さと速さを変えていないとき）に、標本ごとの補間を飛ばして写す。補間しても同じ標本になる位置なので、出る音は変わらない | Freeesia/Fyvem#53 | 自作 | `scene/resources/audio/audio_stream.cpp` | 有効 |

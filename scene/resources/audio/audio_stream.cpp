@@ -197,6 +197,19 @@ int AudioStreamPlaybackResampled::mix(AudioFrame *p_buffer, float p_rate_scale, 
 
 	int i;
 	for (i = 0; i < p_frames; i++) {
+		// Fyvem-Change: audio-resample-bypass. At the mix rate the interpolation below yields y1 itself, so copy all frames up to
+		// the last one before the refill, and leave that one to the code below.
+		if (mix_increment == FP_LEN && (mix_offset & FP_MASK) == 0) {
+			const uint32_t first = CUBIC_INTERP_HISTORY + uint32_t(mix_offset >> FP_BITS);
+			const uint32_t copied = MIN(uint32_t(p_frames - i), CUBIC_INTERP_HISTORY + INTERNAL_BUFFER_LEN - first) - 1;
+			memcpy(&p_buffer[i], &internal_buffer[first - 2], copied * sizeof(AudioFrame));
+			if (mixed_frames_total == -1 && first + copied > internal_buffer_end) {
+				mixed_frames_total = i + (internal_buffer_end > first ? internal_buffer_end - first : 0);
+			}
+			i += copied;
+			mix_offset += uint64_t(copied) << FP_BITS;
+		}
+
 		uint32_t idx = CUBIC_INTERP_HISTORY + uint32_t(mix_offset >> FP_BITS);
 		//standard cubic interpolation (great quality/performance ratio)
 		//this used to be moved to a LUT for greater performance, but nowadays CPU speed is generally faster than memory.
