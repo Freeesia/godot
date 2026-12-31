@@ -303,9 +303,12 @@ jobs:
         # 上流の generate_bundle は codesign の失敗を無視するので、署名と起動をここで確かめる。
         if: matrix.id == 'macos-editor'
         run: |
+          # 使わないひな型。Contents の直下のファイルの署名は拡張属性に付き、成果物の zip で消えて .app の署名が壊れる。
+          rm misc/dist/macos_tools.app/Contents/Info_*.plist
           scons platform=macos target=editor arch=arm64 module_mono_enabled=yes production=yes accesskit=yes vulkan=no angle=no \
             "cppdefines=" "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no generate_bundle=yes
           app=bin/godot_macos_editor_mono.app
+          xattr -cr "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           "$app/Contents/MacOS/Godot" --headless --version
           # 中身は .app にある。
