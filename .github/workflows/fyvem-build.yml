@@ -87,7 +87,10 @@ jobs:
             {"id":"linux-template-debug","os":"ubuntu-24.04","platform":"linuxbsd","target":"template_debug","flags":""},
             {"id":"windows-template-release","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes separate_debug_symbols=yes"},
             {"id":"windows-template-debug","os":"windows-2025","platform":"windows","target":"template_debug","flags":""},
-            {"id":"windows-template-tracy","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes profiler=tracy profiler_path=@WORKSPACE@/tracy","defines":"TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST","tracy":true}
+            {"id":"windows-template-tracy","os":"windows-2025","platform":"windows","target":"template_release","flags":"debug_symbols=yes profiler=tracy profiler_path=@WORKSPACE@/tracy","defines":"TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST","tracy":true},
+            {"id":"macos-editor","os":"macos-26","platform":"macos","arch":"arm64","target":"editor","flags":"","editor":true},
+            {"id":"macos-template-release","os":"macos-26","platform":"macos","arch":"arm64","target":"template_release","flags":"debug_symbols=yes separate_debug_symbols=yes"},
+            {"id":"macos-template-debug","os":"macos-26","platform":"macos","arch":"arm64","target":"template_debug","flags":""}
           ]'
           if [ "$full" = "true" ]; then
             matrix=$(jq -c '{include: .}' <<< "$all")
@@ -202,7 +205,8 @@ jobs:
       - name: Restore Godot build cache
         # タグ（リリース）のビルドはキャッシュを使わない。Windows では、版のヘッダーが変わっても、それを読む .obj を
         # 前の版のキャッシュから取り出すことがあった（4.8-fyvem.1 の最初のタグのビルド）。
-        if: needs.version.outputs.release != 'true'
+        # macOS も使わない。キャッシュの合計がリポジトリの上限（10 GB）に達していて、足すと PR で使う Windows のキャッシュが消えるため。
+        if: needs.version.outputs.release != 'true' && matrix.platform != 'macos'
         uses: ./.github/actions/godot-cache-restore
         with:
           cache-name: fyvem-${{ matrix.id }}
@@ -210,6 +214,8 @@ jobs:
 
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
+        with:
+          python-arch: ${{ matrix.arch || 'x64' }}
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: matrix.editor
@@ -230,6 +236,10 @@ jobs:
           python ./misc/scripts/install_angle.py
           python ./misc/scripts/install_accesskit.py
 
+      - name: Install dependencies (macOS)
+        if: matrix.platform == 'macos'
+        run: python ./misc/scripts/install_accesskit.py
+
       - name: Compilation
         # 上流の godot-build は BUILD_NAME を gh に上書きするため使わず、同じ手順を直接書く。
         run: |
@@ -238,19 +248,21 @@ jobs:
           fi
           extra=""
           [ "${{ matrix.platform }}" = "windows" ] && extra="d3d12=yes angle=yes"
+          # 描画は Metal だけを使う。MoltenVK（Vulkan SDK）と ANGLE は入れない。
+          [ "${{ matrix.platform }}" = "macos" ] && extra="vulkan=no angle=no"
           # profiler_path はビルドの各ディレクトリから読まれるため、絶対パスにする。
           workspace="${GITHUB_WORKSPACE//\\//}"
           # flags は空白で分けて渡すため、空白を含む cppdefines は defines に分けて 1 つの引数で渡す。
           flags="${{ matrix.flags }}"
           flags="${flags//@WORKSPACE@/$workspace}"
           start=$(date +%s)
-          scons platform=${{ matrix.platform }} target=${{ matrix.target }} arch=x86_64 module_mono_enabled=yes production=yes \
+          scons platform=${{ matrix.platform }} target=${{ matrix.target }} arch=${{ matrix.arch || 'x86_64' }} module_mono_enabled=yes production=yes \
             accesskit=yes $extra $flags "cppdefines=${{ matrix.defines }}" "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no
           echo "::notice title=Compilation time::$(( $(date +%s) - start )) s"
           ls -l bin/
 
       - name: Save Godot build cache
-        if: needs.version.outputs.release != 'true'
+        if: needs.version.outputs.release != 'true' && matrix.platform != 'macos'
         uses: ./.github/actions/godot-cache-save
         with:
           cache-name: fyvem-${{ matrix.id }}
@@ -261,7 +273,7 @@ jobs:
         # Windows のコンソール版は本体を起動するだけの小さな実行ファイルで、版を持たないため除く。
         run: |
           for b in bin/godot.*; do
-            case "$b" in *.console.exe|*.pdb|*.debugsymbols|*.lib|*.exp|*.ilk) continue ;; esac
+            case "$b" in *.console.exe|*.pdb|*.debugsymbols|*.dSYM|*.lib|*.exp|*.ilk) continue ;; esac
             found=$(grep -a -o 'fyvem[0-9]\+' "$b" | sort -u | tr '\n' ' ')
             echo "$b: $found"
             if [ "$found" != "$GODOT_VERSION_STATUS " ]; then
@@ -275,6 +287,8 @@ jobs:
         run: |
           if [ "${{ matrix.platform }}" = "windows" ]; then
             bin=./bin/godot.windows.editor.x86_64.mono.console.exe
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            bin=./bin/godot.macos.editor.arm64.mono
           else
             bin=./bin/godot.linuxbsd.editor.x86_64.mono
           fi
@@ -283,6 +297,19 @@ jobs:
           nupkgs=""
           [ "${{ matrix.platform }}" = "linuxbsd" ] && nupkgs="--push-nupkgs-local ${{ github.workspace }}/nupkgs"
           python ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=${{ matrix.platform }} $nupkgs
+
+      - name: Create app bundle (macOS)
+        # GodotSharp を .app の中（Contents/Resources）に入れて署名するため、C# のビルドの後に作る。
+        # 上流の generate_bundle は codesign の失敗を無視するので、署名と起動をここで確かめる。
+        if: matrix.id == 'macos-editor'
+        run: |
+          scons platform=macos target=editor arch=arm64 module_mono_enabled=yes production=yes accesskit=yes vulkan=no angle=no \
+            "cppdefines=" "cache_path=${{ github.workspace }}/.scons_cache/" redirect_build_objects=no generate_bundle=yes
+          app=bin/godot_macos_editor_mono.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/MacOS/Godot" --headless --version
+          # 中身は .app にある。
+          rm -rf bin/GodotSharp bin/godot.macos.editor.arm64.mono
 
       - name: Prepare artifact
         run: |
@@ -326,6 +353,7 @@ jobs:
           sparse-checkout: |
             LICENSE.txt
             COPYRIGHT.txt
+            misc/dist/macos_template.app/
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -357,10 +385,21 @@ jobs:
           cp ../LICENSE.txt ../COPYRIGHT.txt "$d/"
           zip -q -9 -r "$out/$d.zip" "$d"
 
-          # テンプレート（Windows・Linux。OS ごと）
-          mkdir -p tw/templates tl/templates symbols
+          # エディター（macOS）。Actions の成果物は実行の許可を失うので付け直す。
+          d=${NAME}_macos.arm64
+          mkdir "$d"
+          cp -r ../a/bin-macos-editor/godot_macos_editor_mono.app "$d/Godot_mono.app"
+          chmod +x "$d/Godot_mono.app/Contents/MacOS/Godot"
+          cp ../LICENSE.txt ../COPYRIGHT.txt "$d/"
+          zip -q -9 -r "$out/$d.zip" "$d"
+
+          # テンプレート（Windows・Linux・macOS。OS ごと）
+          mkdir -p tw/templates tl/templates tm/templates symbols
           echo "$TEMPLATES" > tw/templates/version.txt
           echo "$TEMPLATES" > tl/templates/version.txt
+          echo "$TEMPLATES" > tm/templates/version.txt
+          cp -r ../misc/dist/macos_template.app .
+          mkdir -p macos_template.app/Contents/MacOS
           for t in release debug; do
             src=../a/bin-windows-template-$t/godot.windows.template_$t.x86_64.mono
             cp "$src.exe" "tw/templates/windows_${t}_x86_64.exe"
@@ -368,9 +407,13 @@ jobs:
             src=../a/bin-linux-template-$t/godot.linuxbsd.template_$t.x86_64.mono
             cp "$src" "tl/templates/linux_$t.x86_64"
             chmod +x "tl/templates/linux_$t.x86_64"
+            cp "../a/bin-macos-template-$t/godot.macos.template_$t.arm64.mono" "macos_template.app/Contents/MacOS/godot_macos_$t.arm64"
+            chmod +x "macos_template.app/Contents/MacOS/godot_macos_$t.arm64"
           done
+          zip -q -9 -r tm/templates/macos.zip macos_template.app
           (cd tw && zip -q -9 -r -D "$out/${NAME}_export_templates_windows.tpz" templates)
           (cd tl && zip -q -9 -r -D "$out/${NAME}_export_templates_linux.tpz" templates)
+          (cd tm && zip -q -9 -r -D "$out/${NAME}_export_templates_macos.tpz" templates)
 
           # 計測用テンプレート（Tracy）
           d=${NAME}_tracy_windows_release_x86_64
@@ -383,6 +426,7 @@ jobs:
           # デバッグシンボル（テンプレート・リリース）
           (cd ../a/bin-windows-template-release && zip -q -9 "$out/${NAME}_debugsymbols_windows_release_x86_64.zip" *.pdb)
           (cd ../a/bin-linux-template-release && zip -q -9 "$out/${NAME}_debugsymbols_linux_release.x86_64.zip" *.debugsymbols)
+          (cd ../a/bin-macos-template-release && zip -q -9 -r "$out/${NAME}_debugsymbols_macos_release.arm64.zip" *.dSYM)
 
           # .NET のパッケージ
           cp ../a/nupkgs/*.nupkg "$out/"
@@ -398,7 +442,7 @@ jobs:
             echo '```'
             echo "### Editor version"
             echo '```'
-            cat ../a/bin-windows-editor/version.log ../a/bin-linux-editor/version.log
+            cat ../a/bin-windows-editor/version.log ../a/bin-linux-editor/version.log ../a/bin-macos-editor/version.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

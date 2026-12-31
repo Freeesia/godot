@@ -4,12 +4,13 @@
 
 - [Compiling for Windows](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_windows.html)
 - [Compiling for Linux, *BSD](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_linuxbsd.html)
+- [Compiling for macOS](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_macos.html)
 - [Compiling with .NET](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_with_dotnet.html)
 - [Tracy](https://docs.godotengine.org/en/stable/engine_details/development/profiling/tracy.html)
 
 ## Fyvem の指定
 
-すべてのビルドに `module_mono_enabled=yes production=yes arch=x86_64` を付ける。版は環境変数で付ける。
+すべてのビルドに `module_mono_enabled=yes production=yes` と、Windows・Linux は `arch=x86_64`、macOS は `arch=arm64` を付ける。版は環境変数で付ける。
 
 | 環境変数 | 値 |
 |---|---|
@@ -27,12 +28,16 @@
 
 Windows は MSVC で、`d3d12=yes angle=yes accesskit=yes` を付ける（依存は `misc/scripts/install_d3d12_sdk_windows.py`・`install_angle.py`・`install_accesskit.py` で取得する）。Linux は `accesskit=yes`。
 
+macOS は `accesskit=yes vulkan=no angle=no` を付ける。描画は Metal だけを使い、MoltenVK（Vulkan SDK）と ANGLE は要らない。Metal のシェーダーは実行時にコンパイルするため、Xcode の Metal Toolchain も要らない（書き出しでシェーダーを先に焼くときだけ使う）。
+
 エディターのビルドの後に、glue の生成と C# のライブラリ・パッケージのビルドを行う。
 
 ```
 <エディター> --headless --generate-mono-glue modules/mono/glue
-python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=<windows|linuxbsd> --push-nupkgs-local <フォルダー>
+python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=<windows|linuxbsd|macos> --push-nupkgs-local <フォルダー>
 ```
+
+macOS では、続けてエディターと同じ指定に `generate_bundle=yes` を足して `scons` を実行し、`bin/godot_macos_editor_mono.app` を作る。`GodotSharp` が中に入り、証明書のない署名（ad-hoc）が付く。
 
 できたエディター・パッケージを Fyvem のリポジトリで使うときは、Fyvem の取得コマンドに出力先を渡す（Fyvem の `docs/architecture/engine-fork.md`）。
 
