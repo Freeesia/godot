@@ -269,6 +269,13 @@ public:
 		}
 	}
 
+	// Fyvem: returns at once when every pushed command has finished.
+	_FORCE_INLINE_ void sync_if_pending() {
+		if (pending.load()) {
+			sync();
+		}
+	}
+
 	void flush_all() {
 		_flush();
 	}
