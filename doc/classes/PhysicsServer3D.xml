@@ -1449,6 +1449,12 @@
 				Creates a 3D sphere shape in the physics server, and returns the [RID] that identifies it. Use [method shape_set_data] to set the sphere's radius.
 			</description>
 		</method>
+		<method name="wait_for_step">
+			<return type="void" />
+			<description>
+				Waits until the running physics step and all commands sent to the physics server before this call have finished. After that, and until another step or command is sent, the space can also be queried outside of [method Node._physics_process], through a [PhysicsDirectSpaceState3D] that was obtained inside [method Node._physics_process]. [member World3D.direct_space_state] itself still returns [code]null[/code] outside of [method Node._physics_process], even after waiting. Returns immediately if there is nothing to wait for. Only useful if [member ProjectSettings.physics/3d/run_on_separate_thread] is [code]true[/code].
+			</description>
+		</method>
 		<method name="world_boundary_shape_create">
 			<return type="RID" />
 			<description>

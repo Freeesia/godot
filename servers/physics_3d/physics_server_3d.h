@@ -395,6 +395,7 @@ public:
 	virtual void sync() = 0;
 	virtual void flush_queries() = 0;
 	virtual void end_sync() = 0;
+	virtual void wait_for_step() {} // Fyvem: only the multithreaded wrapper has anything to wait for.
 	virtual void finish() = 0;
 
 	virtual bool is_flushing_queries() const = 0;

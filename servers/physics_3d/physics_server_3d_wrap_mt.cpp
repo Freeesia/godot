@@ -86,6 +86,14 @@ void PhysicsServer3DWrapMT::end_sync() {
 	}
 }
 
+void PhysicsServer3DWrapMT::wait_for_step() {
+	if (ASYNC_COND_PUSH_AND_SYNC) {
+		command_queue.sync_if_pending();
+	} else {
+		command_queue.flush_if_pending();
+	}
+}
+
 void PhysicsServer3DWrapMT::init() {
 	if (create_thread) {
 		WorkerThreadPool::TaskID tid = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &PhysicsServer3DWrapMT::_thread_loop), true, "Physics server 3D pump task", true);
