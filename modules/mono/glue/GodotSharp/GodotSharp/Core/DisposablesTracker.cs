@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Godot.NativeInterop;
 
 #nullable enable
@@ -49,7 +50,7 @@ namespace Godot
                     self.Dispose();
             }
 
-            foreach (WeakReference<IDisposable> item in OtherInstances.Keys)
+            foreach (WeakReference<IDisposable> item in OtherInstances)
             {
                 if (item.TryGetTarget(out IDisposable? self))
                     self.Dispose();
@@ -62,8 +63,11 @@ namespace Godot
         private static ConcurrentDictionary<WeakReference<GodotObject>, byte> GodotObjectInstances { get; } =
             new();
 
-        private static ConcurrentDictionary<WeakReference<IDisposable>, byte> OtherInstances { get; } =
-            new();
+        // Every weak reference ever created for an IDisposable. They are reused instead of dropped, because the GC
+        // frees the handles of dropped weak references one by one while all threads are paused.
+        private static ConcurrentBag<WeakReference<IDisposable>> OtherInstances { get; } = new();
+
+        private static ConcurrentBag<WeakReference<IDisposable>> FreeWeakReferences { get; } = new();
 
         public static WeakReference<GodotObject> RegisterGodotObject(GodotObject godotObject)
         {
@@ -74,8 +78,16 @@ namespace Godot
 
         public static WeakReference<IDisposable> RegisterDisposable(IDisposable disposable)
         {
-            var weakReferenceToSelf = new WeakReference<IDisposable>(disposable);
-            OtherInstances.TryAdd(weakReferenceToSelf, 0);
+            if (FreeWeakReferences.TryTake(out WeakReference<IDisposable>? weakReferenceToSelf))
+            {
+                weakReferenceToSelf.SetTarget(disposable);
+            }
+            else
+            {
+                weakReferenceToSelf = new WeakReference<IDisposable>(disposable);
+                OtherInstances.Add(weakReferenceToSelf);
+            }
+
             return weakReferenceToSelf;
         }
 
@@ -85,10 +97,14 @@ namespace Godot
                 throw new ArgumentException("Godot Object not registered.", nameof(weakReferenceToSelf));
         }
 
-        public static void UnregisterDisposable(WeakReference<IDisposable> weakReference)
+        public static void UnregisterDisposable(ref WeakReference<IDisposable>? weakReferenceToSelf)
         {
-            if (!OtherInstances.TryRemove(weakReference, out _))
-                throw new ArgumentException("Disposable not registered.", nameof(weakReference));
+            // Return it only once. After that, it may already belong to another instance.
+            if (Interlocked.Exchange(ref weakReferenceToSelf, null) is { } weakReference)
+            {
+                weakReference.SetTarget(null!);
+                FreeWeakReferences.Add(weakReference);
+            }
         }
     }
 }
