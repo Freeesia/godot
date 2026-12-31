@@ -125,6 +125,13 @@ Ref<AudioSamplePlayback> AudioStreamPlayback::get_sample_playback() const {
 	return nullptr;
 }
 
+// Fyvem-Change: audio-parallel-mix.
+int64_t AudioStreamPlayback::get_parallel_mix_group() const {
+	int64_t group = 0;
+	GDVIRTUAL_CALL(_get_parallel_mix_group, group);
+	return group;
+}
+
 void AudioStreamPlayback::_bind_methods() {
 	GDVIRTUAL_BIND(_start, "from_pos")
 	GDVIRTUAL_BIND(_stop)
@@ -136,6 +143,7 @@ void AudioStreamPlayback::_bind_methods() {
 	GDVIRTUAL_BIND(_tag_used_streams);
 	GDVIRTUAL_BIND(_set_parameter, "name", "value");
 	GDVIRTUAL_BIND(_get_parameter, "name");
+	GDVIRTUAL_BIND(_get_parallel_mix_group); // Fyvem-Change: audio-parallel-mix.
 
 	ClassDB::bind_method(D_METHOD("set_sample_playback", "playback_sample"), &AudioStreamPlayback::set_sample_playback);
 	ClassDB::bind_method(D_METHOD("get_sample_playback"), &AudioStreamPlayback::get_sample_playback);

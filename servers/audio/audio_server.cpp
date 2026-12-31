@@ -128,6 +128,106 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 #endif
 }
 
+// Fyvem-Change: audio-parallel-mix.
+void AudioServer::_mix_thread_func(void *p_userdata) {
+	Thread::set_name("AudioMix");
+	AudioServer *server = static_cast<AudioServer *>(p_userdata);
+	while (true) {
+		server->mix_groups_ready.wait();
+		if (server->mix_threads_exit.is_set()) {
+			return;
+		}
+		server->_mix_next_groups();
+	}
+}
+
+void AudioServer::_mix_playback(PlaybackMix &p_mix) {
+	// Copy the old contents of the lookahead buffer into the beginning of the mix buffer.
+	for (int i = 0; i < AuSC::LOOKAHEAD_BUFFER_SIZE; i++) {
+		p_mix.buffer[i] = p_mix.playback->lookahead[i];
+	}
+
+	// Mix the audio stream.
+	p_mix.mixed_frames = p_mix.playback->stream_playback->mix(&p_mix.buffer[AuSC::LOOKAHEAD_BUFFER_SIZE], p_mix.playback->pitch_scale.get(), buffer_size);
+}
+
+void AudioServer::_mix_next_groups() {
+	while (true) {
+		const uint64_t ticket = next_mix_group.postincrement();
+		const uint32_t index = uint32_t(ticket);
+		if (index >= uint32_t(ticket >> 32)) {
+			return;
+		}
+		for (uint32_t i = mix_groups[index].first; i != UINT32_MAX; i = playback_mixes[i].next_in_group) {
+			_mix_playback(playback_mixes[i]);
+		}
+		if (mix_groups_left.decrement() == 0) {
+			mix_groups_done.post();
+		}
+	}
+}
+
+void AudioServer::_mix_playbacks() {
+	playback_mixes.clear();
+	mix_groups.clear();
+	uint32_t parallel_playbacks = 0;
+	for (AudioStreamPlaybackListNode *playback : playback_list) {
+		// Paused streams are no-ops. Don't even mix audio from the stream playback.
+		if (playback->state.load() == AudioStreamPlaybackListNode::PAUSED) {
+			continue;
+		}
+
+		if (playback->stream_playback->get_is_sample()) {
+			continue;
+		}
+
+		const uint32_t index = playback_mixes.size();
+		PlaybackMix mix;
+		mix.playback = playback;
+		mix.group = playback->stream_playback->get_parallel_mix_group();
+		playback_mixes.push_back(mix);
+		if (mix.group == 0) {
+			continue;
+		}
+
+		parallel_playbacks++;
+		uint32_t group = 0;
+		while (group < mix_groups.size() && mix_groups[group].id != mix.group) {
+			group++;
+		}
+		if (group == mix_groups.size()) {
+			mix_groups.push_back({ mix.group, index, index });
+		} else {
+			playback_mixes[mix_groups[group].last].next_in_group = index;
+			mix_groups[group].last = index;
+		}
+	}
+
+	const uint32_t stride = buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE;
+	if (mix_buffers.size() < playback_mixes.size() * stride) {
+		mix_buffers.resize(playback_mixes.size() * stride);
+	}
+	for (uint32_t i = 0; i < playback_mixes.size(); i++) {
+		playback_mixes[i].buffer = &mix_buffers[i * stride];
+	}
+
+	if (!mix_groups.is_empty()) {
+		mix_groups_left.set(mix_groups.size());
+		next_mix_group.set(uint64_t(mix_groups.size()) << 32);
+		if (parallel_playbacks >= MIN_PARALLEL_PLAYBACKS) {
+			mix_groups_ready.post(MIN(mix_thread_count, mix_groups.size() - 1));
+		}
+		_mix_next_groups();
+		mix_groups_done.wait();
+	}
+
+	for (PlaybackMix &mix : playback_mixes) {
+		if (mix.group == 0) {
+			_mix_playback(mix);
+		}
+	}
+}
+
 void AudioServer::_mix_step() {
 	bool solo_mode = false;
 
@@ -173,30 +273,16 @@ void AudioServer::_mix_step() {
 	// Main mixing loop for audio streams.
 	// The basic idea here is to copy the samples returned by the AudioStreamPlayback's mix function into the audio buffers,
 	//  while always maintaining a lookahead buffer of size AuSC::LOOKAHEAD_BUFFER_SIZE to allow fade-outs for sudden stoppages.
-	for (AudioStreamPlaybackListNode *playback : playback_list) {
-		// Paused streams are no-ops. Don't even mix audio from the stream playback.
-		if (playback->state.load() == AudioStreamPlaybackListNode::PAUSED) {
-			continue;
-		}
-
-		if (playback->stream_playback->get_is_sample()) {
-			continue;
-		}
+	_mix_playbacks(); // Fyvem-Change: audio-parallel-mix.
+	for (const PlaybackMix &mix : playback_mixes) {
+		AudioStreamPlaybackListNode *playback = mix.playback;
+		AudioFrame *buf = mix.buffer;
+		const unsigned int mixed_frames = mix.mixed_frames;
 
 		// If `fading_out` is true, we're in the process of fading out the stream playback.
 		// TODO: Currently this sets the volume of the stream to 0 which creates a linear interpolation between its previous volume and silence.
 		//  A more punchy option for fading out could be to just use the lookahead buffer.
 		bool fading_out = playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_DELETION || playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_PAUSE;
-
-		AudioFrame *buf = mix_buffer.ptrw();
-
-		// Copy the old contents of the lookahead buffer into the beginning of the mix buffer.
-		for (int i = 0; i < AuSC::LOOKAHEAD_BUFFER_SIZE; i++) {
-			buf[i] = playback->lookahead[i];
-		}
-
-		// Mix the audio stream.
-		unsigned int mixed_frames = playback->stream_playback->mix(&buf[AuSC::LOOKAHEAD_BUFFER_SIZE], playback->pitch_scale.get(), buffer_size);
 
 		if (tag_used_audio_streams && playback->stream_playback->is_playing()) {
 			playback->stream_playback->tag_used_streams();
@@ -1316,7 +1402,6 @@ void AudioServer::notify_listener_changed() {
 void AudioServer::init_channels_and_buffers() {
 	channel_count = get_channel_count();
 	temp_buffer.resize(channel_count);
-	mix_buffer.resize(buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE);
 
 	for (int i = 0; i < temp_buffer.size(); i++) {
 		temp_buffer.write[i].resize(buffer_size);
@@ -1343,6 +1428,14 @@ void AudioServer::init() {
 	mix_count = 0;
 	set_bus_count(1);
 	set_bus_name(0, "Master");
+
+#ifdef THREADS_ENABLED
+	// Fyvem-Change: audio-parallel-mix. The drivers start their thread with the default priority too.
+	mix_thread_count = CLAMP(OS::get_singleton()->get_processor_count() / 4 - 1, 1, MAX_MIX_THREADS);
+	for (uint32_t i = 0; i < mix_thread_count; i++) {
+		mix_threads[i].start(_mix_thread_func, this);
+	}
+#endif
 
 	if (AudioDriver::get_singleton()) {
 		AudioDriver::get_singleton()->start();
@@ -1482,6 +1575,13 @@ void AudioServer::load_default_bus_layout() {
 void AudioServer::finish() {
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
 		AudioDriverManager::get_driver(i)->finish();
+	}
+
+	// Fyvem-Change: audio-parallel-mix.
+	mix_threads_exit.set();
+	mix_groups_ready.post(mix_thread_count);
+	for (uint32_t i = 0; i < mix_thread_count; i++) {
+		mix_threads[i].wait_to_finish();
 	}
 
 	for (AudioStreamPlaybackListNode *playback : playback_list) {
