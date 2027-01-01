@@ -345,6 +345,7 @@ struct GodotTestCaseListener : public doctest::IReporter {
 		memdelete(InputMap::get_singleton());
 
 		if (AudioServer::get_singleton()) {
+			AudioServer::get_singleton()->finish_playbacks();
 			AudioServer::get_singleton()->finish();
 			memdelete(AudioServer::get_singleton());
 		}

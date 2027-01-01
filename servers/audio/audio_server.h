@@ -311,6 +311,8 @@ public:
 	void notify_listener_changed();
 
 	virtual void init();
+	// Stops the drivers and releases the playbacks. Their classes must still be registered.
+	void finish_playbacks();
 	virtual void finish();
 	virtual void update();
 	virtual void load_default_bus_layout();
