@@ -95,7 +95,7 @@ private:
 		}
 
 		for (WorkerThreadPool::TaskID task_id : tasks_to_wait) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
+			WorkerThreadPool::get_singleton()->wait_for_leaf_task_completion(task_id);
 		}
 	}
 
@@ -164,14 +164,13 @@ public:
 
 			HashMap<uint32_t, WorkerThreadPool::TaskID>::Iterator task_it = compilation_tasks.find(p_key_hash);
 			if (task_it != compilation_tasks.end()) {
-				// Wait for and remove the compilation task if it exists.
+				// Wait for the compilation task if it exists. It's kept until the pipeline is added to the map, so other threads and the deletion of the shader wait for it too.
 				task_id_to_wait = task_it->value;
-				compilation_tasks.remove(task_it);
 			}
 		}
 
 		if (task_id_to_wait != WorkerThreadPool::INVALID_TASK_ID) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_to_wait);
+			WorkerThreadPool::get_singleton()->wait_for_leaf_task_completion(task_id_to_wait);
 		}
 	}
 

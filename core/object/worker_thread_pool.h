@@ -218,6 +218,7 @@ private:
 	};
 
 	void _wait_collaboratively(ThreadData *p_caller_pool_thread, Task *p_task);
+	Error _wait_for_task(TaskID p_task_id, bool p_leaf);
 
 	void _switch_runlevel(Runlevel p_runlevel);
 	bool _handle_runlevel(ThreadData *p_thread_data, MutexLock<BinaryMutex> &p_lock);
@@ -248,6 +249,9 @@ public:
 
 	bool is_task_completed(TaskID p_task_id) const;
 	Error wait_for_task_completion(TaskID p_task_id);
+	// Fyvem: waits for a task that never waits for other tasks. Such a task always completes, so a pool thread can also wait for one older than its own.
+	// Any number of threads can wait for it, at any time: a task that is already gone has completed.
+	void wait_for_leaf_task_completion(TaskID p_task_id);
 
 	void yield();
 	void notify_yield_over(TaskID p_task_id);
