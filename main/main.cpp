@@ -5142,9 +5142,8 @@ bool Main::iteration() {
 	if (draw) {
 		RenderingServer::get_singleton()->draw(wants_present, scaled_step);
 		Engine::get_singleton()->increment_frames_drawn();
-		if (wants_present) {
-			force_redraw_requested = false;
-		}
+		// An offscreen draw clears the change flag without updating the visible image.
+		force_redraw_requested = !wants_present;
 	}
 
 	process_ticks = OS::get_singleton()->get_ticks_usec() - process_begin;
