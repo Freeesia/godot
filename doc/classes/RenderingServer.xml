@@ -2568,8 +2568,8 @@
 			<param index="0" name="mesh" type="RID" />
 			<description>
 				Compiles the pipelines used to draw [param mesh] with its own materials while it is faded, such as when [method instance_geometry_set_transparency] is used on an instance with opaque materials. [method mesh_create_from_surfaces] only compiles the pipelines used without fading, so the first frame that draws the faded instance would otherwise wait for the compilation.
-				If called from a thread other than the rendering thread, blocks that thread until the pipelines are ready, without blocking rendering. Otherwise, the compilation continues in the background. [param mesh] must have been created with [method mesh_create_from_surfaces] on the same thread.
-				[b]Note:[/b] Only implemented in the Forward+ and Mobile renderers.
+				If called from a thread other than the rendering thread, blocks that thread until the pipelines are ready, without blocking rendering. Otherwise, the compilation continues in the background. [param mesh] must have been created with [method mesh_create_from_surfaces] on the same thread. Do not free or modify the mesh, its materials or their shaders until this method returns.
+				[b]Note:[/b] Only implemented in the Forward+ renderer, as the other renderers ignore the transparency of instances.
 			</description>
 		</method>
 		<method name="mesh_create">
