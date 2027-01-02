@@ -434,10 +434,19 @@ public:
 			for (int i = 0; i < p_surfaces.size(); i++) {
 				command_queue.push(RSG::mesh_storage, &RendererMeshStorage::mesh_add_surface, mesh, p_surfaces[i]);
 			}
-			command_queue.push(RSG::scene, &RenderingMethod::mesh_generate_pipelines, mesh, true);
+			command_queue.push(RSG::scene, &RenderingMethod::mesh_generate_pipelines, mesh, true, false);
 		}
 
 		return mesh;
+	}
+
+	virtual void mesh_compile_fade_pipelines(RID p_mesh) override {
+		bool using_server_thread = Thread::get_caller_id() == server_thread;
+		if (using_server_thread || RSG::rasterizer->can_create_resources_async()) {
+			RSG::scene->mesh_generate_pipelines(p_mesh, using_server_thread, true);
+		} else {
+			command_queue.push(RSG::scene, &RenderingMethod::mesh_generate_pipelines, p_mesh, true, true);
+		}
 	}
 
 	FUNC2(mesh_set_blend_shape_count, RID, int)

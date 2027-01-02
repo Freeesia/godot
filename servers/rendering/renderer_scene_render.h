@@ -62,7 +62,7 @@ public:
 
 	/* PIPELINES */
 
-	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) = 0;
+	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation, bool p_fade = false) = 0;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
 
 	/* SDFGI UPDATE */

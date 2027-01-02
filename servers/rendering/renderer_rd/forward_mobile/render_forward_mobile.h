@@ -730,7 +730,7 @@ public:
 
 	/* PIPELINES */
 
-	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) override;
+	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation, bool p_fade = false) override;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) override;
 
 	/* SHADER LIBRARY */
