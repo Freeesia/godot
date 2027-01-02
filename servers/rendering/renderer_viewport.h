@@ -208,6 +208,7 @@ public:
 	int num_viewports_with_motion_vectors = 0;
 
 private:
+	SafeFlag canvas_capture_requested;
 	Vector<Viewport *> _sort_active_viewports();
 	void _viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count);
 	bool _viewport_requires_motion_vectors(Viewport *p_viewport);
@@ -251,6 +252,7 @@ public:
 
 	RID viewport_get_render_target(RID p_viewport) const;
 	RID viewport_get_texture(RID p_viewport) const;
+	bool has_canvas_capture_request() const { return canvas_capture_requested.is_set(); }
 	Error viewport_request_canvas_capture(RID p_viewport, int p_before_layer, RID p_texture, const Callable &p_callback);
 	RID viewport_get_occluder_debug_texture(RID p_viewport) const;
 

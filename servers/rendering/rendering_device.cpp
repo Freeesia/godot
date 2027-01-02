@@ -1658,6 +1658,7 @@ Error RenderingDevice::buffer_get_data_async(RID p_buffer, const Callable &p_cal
 		}
 
 		frames[frame].download_buffer_get_data_requests.push_back(get_data_request);
+		pending_readbacks.increment();
 	}
 
 	return OK;
@@ -3140,6 +3141,7 @@ Error RenderingDevice::texture_get_data_async(RID p_texture, uint32_t p_layer, c
 		}
 
 		frames[frame].download_texture_get_data_requests.push_back(get_data_request);
+		pending_readbacks.increment();
 	}
 
 	return OK;
@@ -8713,6 +8715,7 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 
 			frames[p_frame].download_buffer_staging_buffers.clear();
 			frames[p_frame].download_buffer_copy_regions.clear();
+			pending_readbacks.sub(frames[p_frame].download_buffer_get_data_requests.size());
 			frames[p_frame].download_buffer_get_data_requests.clear();
 		}
 
@@ -8766,6 +8769,7 @@ void RenderingDevice::_stall_for_frame(uint32_t p_frame) {
 			frames[p_frame].download_texture_staging_buffers.clear();
 			frames[p_frame].download_buffer_texture_copy_regions.clear();
 			frames[p_frame].download_texture_mipmap_offsets.clear();
+			pending_readbacks.sub(frames[p_frame].download_texture_get_data_requests.size());
 			frames[p_frame].download_texture_get_data_requests.clear();
 		}
 	}
