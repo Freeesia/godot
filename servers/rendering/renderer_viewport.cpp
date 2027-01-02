@@ -839,6 +839,8 @@ DisplayServerEnums::WindowID RendererViewport::_get_containing_window(Viewport *
 }
 
 void RendererViewport::draw_viewports(bool p_swap_buffers) {
+	// Wake one draw per batch. Disabled viewports retain their capture without keeping the loop awake.
+	canvas_capture_requested.clear();
 	GodotProfileZoneGroupedFirst(_profile_zone, "prepare viewports");
 	timestamp_vp_map.clear();
 
@@ -1316,6 +1318,7 @@ Error RendererViewport::viewport_request_canvas_capture(RID p_viewport, int p_be
 	viewport->capture_texture = p_texture;
 	viewport->capture_before_layer = p_before_layer;
 	viewport->capture_callback = p_callback;
+	canvas_capture_requested.set();
 	return OK;
 #else
 	return ERR_UNAVAILABLE;

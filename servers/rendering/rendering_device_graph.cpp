@@ -324,6 +324,9 @@ RenderingDeviceGraph::RecordedCommand *RenderingDeviceGraph::_allocate_command(u
 	command_data_offsets.push_back(command_data_offset);
 	command_data.resize(command_data_offset + p_command_size);
 	r_command_index = command_count++;
+	if (r_command_index == 0) {
+		pending_commands.set();
+	}
 	RecordedCommand *new_command = reinterpret_cast<RecordedCommand *>(&command_data[command_data_offset]);
 	*new_command = RecordedCommand();
 	return new_command;
@@ -1834,6 +1837,7 @@ void RenderingDeviceGraph::begin() {
 	read_slice_list_nodes.clear();
 	write_slice_list_nodes.clear();
 	command_count = 0;
+	pending_commands.clear();
 	command_label_count = 0;
 	command_timestamp_index = -1;
 	command_synchronization_index = -1;

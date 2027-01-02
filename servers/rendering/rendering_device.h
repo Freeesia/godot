@@ -1787,6 +1787,8 @@ private:
 	bool _dependencies_make_mutable(RID p_id, RDG::ResourceTracker *p_resource_tracker);
 
 	RenderingDeviceGraph draw_graph;
+	// Readbacks outlive the graph that recorded the copy, until the frame fence is waited on.
+	SafeNumeric<uint32_t> pending_readbacks;
 
 #ifdef DEBUG_ENABLED
 	bool draw_graph_reorder_commands = true;
@@ -1911,6 +1913,7 @@ private:
 	uint32_t frames_pending_resources_for_processing = 0u;
 
 public:
+	bool has_pending_gpu_work() const { return draw_graph.has_pending_commands() || pending_readbacks.get() != 0; }
 	bool has_pending_resources_for_processing() const { return frames_pending_resources_for_processing != 0u; }
 
 private:

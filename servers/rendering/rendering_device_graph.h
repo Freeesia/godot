@@ -865,6 +865,8 @@ private:
 	ComputeInstructionList compute_instruction_list;
 	RaytracingInstructionList raytracing_instruction_list;
 	uint32_t command_count = 0;
+	// The main thread only needs the empty/non-empty transition, not access to the graph.
+	SafeFlag pending_commands;
 	uint32_t command_label_count = 0;
 	LocalVector<RecordedCommandListNode> command_list_nodes;
 	LocalVector<RecordedSliceListNode> read_slice_list_nodes;
@@ -925,6 +927,8 @@ private:
 	void _print_raytracing_list(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size);
 
 public:
+	bool has_pending_commands() const { return pending_commands.is_set(); }
+
 	RenderingDeviceGraph();
 	~RenderingDeviceGraph();
 	void initialize(RDD *p_driver, RenderPassCreationFunction p_render_pass_creation_function, uint32_t p_frame_count, RDD::CommandQueueFamilyID p_secondary_command_queue_family, uint32_t p_secondary_command_buffers_per_frame);

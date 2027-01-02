@@ -52,4 +52,5 @@
 | shader-placeholder-leak | まだ使わない組のシェーダーに仮の RID を作るとき、無効な変種を飛ばす（後で組を有効にしてキャッシュから読むと、解放されずに失われ、終了のときに漏れの警告が出ていた） | Freeesia/Fyvem#481 | 自作 | `servers/rendering/renderer_rd/shader_rd.cpp` | 有効 |
 | editor-help-exit | エディターが、ヘルプの生成の予約を残したまま終わるときに落ちないようにする | Freeesia/Fyvem#111 | 上流 godotengine/godot#126531（d245eabd1c、4.9） | `editor/doc/editor_help.cpp`、`editor/doc/editor_help.h`、`editor/file_system/editor_file_system.cpp` | 有効（4.9 に移るときに外す） |
 | crash-handler-stack | Linux の .NET 版で、SIGSEGV で落ちたときも異常終了の表示を出す（.NET の小さい代替スタックで呼ばれたら、大きいスタックへ移って表示する） | Freeesia/Fyvem#111 | 自作 | `platform/linuxbsd/crash_handler_linuxbsd.cpp` | 有効 |
+| hidden-window-gpu | すべての窓が描けない間も、記録済みの命令、非同期の読み戻し、画面の撮影があれば、画面に出さずに描画を進める | Freeesia/Fyvem#861 | 自作 | `main/main.cpp`、`servers/rendering/rendering_device*.{cpp,h}`、`servers/rendering/renderer_viewport.{cpp,h}` | 有効 |
 | version-header-scan | Windows のビルドで、版の番号などを書いたヘッダー（`core/version_generated.gen.h`）が変わったときに、`core/version.h` から読む `.obj` を作り直す（SCons のキャッシュから古い `.obj` を取り出さない） | Freeesia/Fyvem#109 | 自作 | `core/version.h` | 有効 |

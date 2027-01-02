@@ -5123,27 +5123,27 @@ bool Main::iteration() {
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
 
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::draw");
+	const bool render_loop_enabled = RenderingServer::get_singleton()->is_render_loop_enabled();
+	const bool wants_present = render_loop_enabled &&
+			(DisplayServer::get_singleton()->can_any_window_draw() || DisplayServer::get_singleton()->has_additional_outputs());
+	bool draw = wants_present;
 #ifdef RD_ENABLED
-	const bool has_pending_resources_for_processing = RD::get_singleton() && RD::get_singleton()->has_pending_resources_for_processing();
-#else
-	const bool has_pending_resources_for_processing = false;
+	if (!wants_present && RD::get_singleton()) {
+		// Offscreen work need not mark the scene as changed. Keep resource retirement
+		// independent of the render loop, including when it was explicitly disabled.
+		RD *rd = RD::get_singleton();
+		draw = rd->has_pending_resources_for_processing() ||
+				(render_loop_enabled && (rd->has_pending_gpu_work() || RSG::viewport->has_canvas_capture_request()));
+	}
 #endif // RD_ENABLED
-	bool wants_present = (DisplayServer::get_singleton()->can_any_window_draw() ||
-								 DisplayServer::get_singleton()->has_additional_outputs()) &&
-			RenderingServer::get_singleton()->is_render_loop_enabled();
-
-	if (wants_present || has_pending_resources_for_processing) {
-		wants_present |= force_redraw_requested;
-		if ((!force_redraw_requested) && OS::get_singleton()->is_in_low_processor_usage_mode()) {
-			if (RenderingServer::get_singleton()->has_changed()) {
-				RenderingServer::get_singleton()->draw(wants_present, scaled_step); // flush visual commands
-				Engine::get_singleton()->increment_frames_drawn();
-			}
-		} else {
-			RenderingServer::get_singleton()->draw(wants_present, scaled_step); // flush visual commands
-			Engine::get_singleton()->increment_frames_drawn();
-			force_redraw_requested = false;
-		}
+	if (wants_present && !force_redraw_requested && OS::get_singleton()->is_in_low_processor_usage_mode()) {
+		draw = RenderingServer::get_singleton()->has_changed();
+	}
+	if (draw) {
+		RenderingServer::get_singleton()->draw(wants_present, scaled_step);
+		Engine::get_singleton()->increment_frames_drawn();
+		// An offscreen draw clears the change flag without updating the visible image.
+		force_redraw_requested = !wants_present;
 	}
 
 	process_ticks = OS::get_singleton()->get_ticks_usec() - process_begin;
