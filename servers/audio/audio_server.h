@@ -30,7 +30,11 @@
 
 #pragma once
 
+#include "core/os/semaphore.h"
+#include "core/os/thread.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_list.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/variant.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_effect.h"
@@ -174,7 +178,38 @@ private:
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard_frame_old;
 
 	Vector<Vector<AudioFrame>> temp_buffer; //temp_buffer for each level
-	Vector<AudioFrame> mix_buffer;
+	// Fyvem-Change: audio-parallel-mix. Every playback is mixed into its own buffer first, then the buffers are added to the buses in list order.
+	struct PlaybackMix {
+		AudioStreamPlaybackListNode *playback = nullptr;
+		AudioFrame *buffer = nullptr;
+		int64_t group = 0;
+		uint32_t next_in_group = UINT32_MAX;
+		unsigned int mixed_frames = 0;
+	};
+	struct MixGroup {
+		int64_t id = 0;
+		uint32_t first = 0;
+		uint32_t last = 0;
+	};
+	static constexpr int MAX_MIX_THREADS = 3;
+	static constexpr uint32_t MIN_PARALLEL_PLAYBACKS = 4;
+	LocalVector<PlaybackMix> playback_mixes;
+	LocalVector<MixGroup> mix_groups;
+	LocalVector<AudioFrame> mix_buffers;
+	Thread mix_threads[MAX_MIX_THREADS];
+	uint32_t mix_thread_count = 0;
+	SafeFlag mix_threads_exit;
+	Semaphore mix_groups_ready;
+	Semaphore mix_groups_done;
+	// The group count in the high half and the next group in the low half, so a thread that wakes up late cannot pair an old index with a new count.
+	SafeNumeric<uint64_t> next_mix_group;
+	SafeNumeric<uint32_t> mix_groups_left;
+
+	static void _mix_thread_func(void *p_userdata);
+	void _mix_playback(PlaybackMix &p_mix);
+	void _mix_next_groups();
+	void _mix_playbacks();
+
 	Vector<Bus *> buses;
 	HashMap<StringName, Bus *> bus_map;
 

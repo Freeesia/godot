@@ -16,6 +16,13 @@
 				Overridable method. Should return how many times this audio stream has looped. Most built-in playbacks always return [code]0[/code].
 			</description>
 		</method>
+		<method name="_get_parallel_mix_group" qualifiers="virtual const">
+			<return type="int" />
+			<description>
+				Override this method to let [AudioServer] call [method _mix] on several threads. Playbacks that return different non-zero values may be mixed at the same time. Playbacks that return the same non-zero value are mixed one after another. Playbacks that return [code]0[/code], the default, are mixed on the audio thread after all the others.
+				[b]Note:[/b] A playback that returns a non-zero value must not call [method AudioServer.lock] in [method _mix], because the audio thread holds the lock while it waits for the other threads.
+			</description>
+		</method>
 		<method name="_get_parameter" qualifiers="virtual const">
 			<return type="Variant" />
 			<param index="0" name="name" type="StringName" />

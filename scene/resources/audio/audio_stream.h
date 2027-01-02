@@ -90,6 +90,7 @@ protected:
 	GDVIRTUAL0(_tag_used_streams)
 	GDVIRTUAL2(_set_parameter, const StringName &, const Variant &)
 	GDVIRTUAL1RC(Variant, _get_parameter, const StringName &)
+	GDVIRTUAL0RC(int64_t, _get_parallel_mix_group) // Fyvem-Change: audio-parallel-mix.
 
 public:
 	virtual void start(double p_from_pos = 0.0);
@@ -107,6 +108,7 @@ public:
 	virtual Variant get_parameter(const StringName &p_name) const;
 
 	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames);
+	int64_t get_parallel_mix_group() const; // Fyvem-Change: audio-parallel-mix.
 
 	virtual void set_is_sample(bool p_is_sample) {}
 	virtual bool get_is_sample() const { return false; }
