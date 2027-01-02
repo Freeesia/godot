@@ -5142,7 +5142,9 @@ bool Main::iteration() {
 	if (draw) {
 		RenderingServer::get_singleton()->draw(wants_present, scaled_step);
 		Engine::get_singleton()->increment_frames_drawn();
-		force_redraw_requested = false;
+		if (wants_present) {
+			force_redraw_requested = false;
+		}
 	}
 
 	process_ticks = OS::get_singleton()->get_ticks_usec() - process_begin;
