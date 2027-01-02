@@ -196,6 +196,7 @@ public:
 	/* MESH API */
 
 	virtual RID mesh_create_from_surfaces(const Vector<RenderingServerTypes::SurfaceData> &p_surfaces, int p_blend_shape_count = 0) = 0;
+	virtual void mesh_compile_fade_pipelines(RID p_mesh) = 0;
 	virtual RID mesh_create() = 0;
 
 	virtual void mesh_set_blend_shape_count(RID p_mesh, int p_blend_shape_count) = 0;

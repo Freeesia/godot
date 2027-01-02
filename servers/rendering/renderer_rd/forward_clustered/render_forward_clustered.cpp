@@ -5279,7 +5279,7 @@ uint32_t RenderForwardClustered::geometry_instance_get_pair_mask() {
 	return (1 << RSE::INSTANCE_VOXEL_GI);
 }
 
-void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) {
+void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_background_compilation, bool p_fade) {
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	RID shadow_mesh = mesh_storage->mesh_get_shadow_mesh(p_mesh);
@@ -5320,8 +5320,8 @@ void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_backgrou
 		surface.shader = shader;
 		surface.shader_shadow = shader_shadow;
 		surface.instanced = mesh_storage->mesh_needs_instance(p_mesh, true);
-		surface.uses_opaque = !material->shader_data->uses_alpha_pass();
-		surface.uses_transparent = material->shader_data->uses_alpha_pass();
+		surface.uses_opaque = !p_fade && !material->shader_data->uses_alpha_pass();
+		surface.uses_transparent = p_fade || material->shader_data->uses_alpha_pass();
 		surface.uses_depth = surface.uses_opaque || (surface.uses_transparent && material->shader_data->uses_depth_in_alpha_pass());
 		surface.can_use_lightmap = mesh_storage->mesh_surface_get_format(mesh_surface) & RSE::ARRAY_FORMAT_TEX_UV2;
 		_mesh_compile_pipelines_for_surface(surface, global_pipeline_data_required, RSE::PIPELINE_SOURCE_MESH, &pipeline_pairs);
