@@ -1479,7 +1479,7 @@ void AudioServer::load_default_bus_layout() {
 	}
 }
 
-void AudioServer::finish() {
+void AudioServer::finish_playbacks() {
 	for (int i = 0; i < AudioDriverManager::get_driver_count(); i++) {
 		AudioDriverManager::get_driver(i)->finish();
 	}
@@ -1488,7 +1488,9 @@ void AudioServer::finish() {
 		_delete_stream_playback_list_node(playback);
 	}
 	_cleanup_lists();
+}
 
+void AudioServer::finish() {
 	for (int i = 0; i < buses.size(); i++) {
 		memdelete(buses[i]);
 	}

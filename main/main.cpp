@@ -5323,6 +5323,11 @@ void Main::cleanup(bool p_force) {
 		RenderingServer::get_singleton()->sync();
 	}
 
+	if (audio_server) {
+		// Playbacks can be instances of script and extension classes, which are unregistered below.
+		audio_server->finish_playbacks();
+	}
+
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
 	ScriptServer::finish_languages();
